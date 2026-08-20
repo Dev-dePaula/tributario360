@@ -8,3 +8,4 @@ coverage/
 !.env.example
 apps/api/prisma/dev.db
 .DS_Store
+.claude/
