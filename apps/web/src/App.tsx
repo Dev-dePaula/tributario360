@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowUpRight, BarChart3, Bell, BookOpenCheck, Box, Building2, Landmark,
   ChevronDown, ClipboardCheck, FileCheck2, FileText, FolderKanban, LayoutDashboard,
-  LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, Truck,
-  UserRound, Users, X, Zap,
+  LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, Truck,
+  UserPlus, UserRound, Users, X, Zap,
 } from 'lucide-react';
-import { AuthUser, getStoredToken, getStoredUser, login, logout as logoutSession, me, register } from './services/auth.service';
+import { AuthUser, acceptInvite, getStoredToken, getStoredUser, login, logout as logoutSession, me, register } from './services/auth.service';
+import { Invitation, invitationApi, userApi } from './services/user.service';
 import { TaxReformPage } from './pages/TaxReformPage';
 import {
   Audit, auditApi, Company, companyApi, Contact, customerApi, DashboardSummary, dashboardApi,
-  documentApi, FiscalDocument, Product, productApi, ServiceItem, serviceApi, supplierApi, userApi,
+  documentApi, FiscalDocument, Product, productApi, ServiceItem, serviceApi, supplierApi,
 } from './services/data.service';
 
 function App() {
@@ -20,8 +21,32 @@ function App() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" onAuth={setUser} />} />
       <Route path="/cadastro" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuth={setUser} />} />
+      <Route path="/convite/aceitar" element={user ? <Navigate to="/" replace /> : <AcceptInvitePage onAuth={setUser} />} />
       <Route path="/*" element={user ? <AppLayout user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />} />
     </Routes>
+  );
+}
+
+function AuthShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth-shell">
+      <section className="auth-brand">
+        <div className="brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
+        <div className="brand-copy">
+          <span className="pill">Plataforma de gestão tributária</span>
+          <h1>Decisões fiscais mais seguras, todos os dias.</h1>
+          <p>Centralize empresas, cadastros, documentos e auditorias em um ambiente profissional, organizado e preparado para evoluir.</p>
+          <div className="trust-row"><span><ShieldCheck size={16} /> Ambiente protegido</span><span><Activity size={16} /> Visão em tempo real</span></div>
+        </div>
+        <small className="copyright">© 2026 Tributário360 · Gestão inteligente para o seu negócio</small>
+      </section>
+      <section className="auth-form">
+        <div className="form-card">
+          <div className="mobile-brand brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
+          {children}
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -58,36 +83,67 @@ function AuthPage({ mode, onAuth }: { mode: 'login' | 'register'; onAuth: (user:
   }
 
   return (
-    <div className="auth-shell">
-      <section className="auth-brand">
-        <div className="brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
-        <div className="brand-copy">
-          <span className="pill">Plataforma de gestão tributária</span>
-          <h1>Decisões fiscais mais seguras, todos os dias.</h1>
-          <p>Centralize empresas, cadastros, documentos e auditorias em um ambiente profissional, organizado e preparado para evoluir.</p>
-          <div className="trust-row"><span><ShieldCheck size={16} /> Ambiente protegido</span><span><Activity size={16} /> Visão em tempo real</span></div>
-        </div>
-        <small className="copyright">© 2026 Tributário360 · Gestão inteligente para o seu negócio</small>
-      </section>
-      <section className="auth-form">
-        <div className="form-card">
-          <div className="mobile-brand brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
-          <span className="eyebrow">ACESSO À PLATAFORMA</span>
-          <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Crie seu ambiente'}</h2>
-          <p>{mode === 'login' ? 'Entre para acompanhar sua operação tributária.' : 'Comece com um workspace seguro para sua equipe.'}</p>
-          <form onSubmit={submit}>
-            {mode === 'register' && <Field label="Nome completo" value={name} onChange={setName} placeholder="Seu nome" />}
-            <Field label="E-mail corporativo" value={email} onChange={setEmail} placeholder="voce@empresa.com" type="email" />
-            <Field label="Senha" value={password} onChange={setPassword} placeholder="Mínimo de 8 caracteres" type="password" />
-            {message && <div className="alert error">{message}</div>}
-            <button className="primary" disabled={loading}>{loading ? 'Processando...' : mode === 'login' ? 'Entrar na plataforma' : 'Criar ambiente'}</button>
-          </form>
-          <button className="link-button" onClick={() => { setMessage(''); navigate(mode === 'login' ? '/cadastro' : '/login'); }}>
-            {mode === 'login' ? 'Ainda não tenho uma conta' : 'Já tenho uma conta'}
-          </button>
-        </div>
-      </section>
-    </div>
+    <AuthShell>
+      <span className="eyebrow">ACESSO À PLATAFORMA</span>
+      <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Crie seu ambiente'}</h2>
+      <p>{mode === 'login' ? 'Entre para acompanhar sua operação tributária.' : 'Comece com um workspace seguro para sua equipe.'}</p>
+      <form onSubmit={submit}>
+        {mode === 'register' && <Field label="Nome completo" value={name} onChange={setName} placeholder="Seu nome" />}
+        <Field label="E-mail corporativo" value={email} onChange={setEmail} placeholder="voce@empresa.com" type="email" />
+        <Field label="Senha" value={password} onChange={setPassword} placeholder="Mínimo de 8 caracteres" type="password" />
+        {message && <div className="alert error">{message}</div>}
+        <button className="primary" disabled={loading}>{loading ? 'Processando...' : mode === 'login' ? 'Entrar na plataforma' : 'Criar ambiente'}</button>
+      </form>
+      {mode === 'login' && <button className="link-button" onClick={() => navigate('/esqueci-senha')}>Esqueci minha senha</button>}
+      <button className="link-button" onClick={() => { setMessage(''); navigate(mode === 'login' ? '/cadastro' : '/login'); }}>
+        {mode === 'login' ? 'Ainda não tenho uma conta' : 'Já tenho uma conta'}
+      </button>
+    </AuthShell>
+  );
+}
+
+function AcceptInvitePage({ onAuth }: { onAuth: (user: AuthUser) => void }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const inviteId = searchParams.get('id') || '';
+  const inviteToken = searchParams.get('token') || '';
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    if (!inviteId || !inviteToken) return setMessage('Link de convite inválido.');
+    if (!name.trim()) return setMessage('Informe seu nome.');
+    if (password.length < 8) return setMessage('A senha deve ter pelo menos 8 caracteres.');
+
+    try {
+      setLoading(true);
+      const result = await acceptInvite({ id: inviteId, token: inviteToken, name: name.trim(), password });
+      onAuth(result.user);
+      navigate('/', { replace: true });
+    } catch (error: unknown) {
+      setMessage(readError(error, 'Não foi possível aceitar o convite.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AuthShell>
+      <span className="eyebrow">CONVITE DE EQUIPE</span>
+      <h2>Complete seu acesso</h2>
+      <p>Defina seu nome e uma senha para entrar no ambiente que convidou você.</p>
+      <form onSubmit={submit}>
+        <Field label="Nome completo" value={name} onChange={setName} placeholder="Seu nome" />
+        <Field label="Senha" value={password} onChange={setPassword} placeholder="Mínimo de 8 caracteres" type="password" />
+        {message && <div className="alert error">{message}</div>}
+        <button className="primary" disabled={loading || !inviteId || !inviteToken}>{loading ? 'Processando...' : 'Aceitar convite e entrar'}</button>
+      </form>
+      <button className="link-button" onClick={() => navigate('/login')}>Já tenho uma conta</button>
+    </AuthShell>
   );
 }
 
@@ -247,11 +303,59 @@ function AuditsPage() {
     {error && <div className="alert error">{error}</div>}<section className="panel"><PanelHeader title="Histórico de auditorias" subtitle="Acompanhe o ciclo de análise por empresa." />{loading ? <LoadingRows /> : items.length === 0 ? <EmptyState icon={ClipboardCheck} title="Nenhuma auditoria realizada" description="Crie uma auditoria para começar a monitorar sua conformidade." /> : <div className="table-wrap"><table><thead><tr><th>Tipo</th><th>Empresa</th><th>Período</th><th>Achados</th><th>Status</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><b>{auditTypeLabel(item.type)}</b><small>{item.score ? `Score ${item.score}` : 'Score pendente'}</small></td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td>{item.periodStart ? formatDate(item.periodStart) : '—'} — {item.periodEnd ? formatDate(item.periodEnd) : '—'}</td><td>{item.findings?.length ?? 0}</td><td><StatusBadge value={item.status} /></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title="Nova auditoria" subtitle="Defina a empresa e o período de análise." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><SelectField label="Tipo de auditoria" value={form.type} onChange={value => setForm({ ...form, type: value })} options={[{ value: 'REVIEW_PERIOD', label: 'Revisão de período' }, { value: 'TAX_CLASSIFICATION', label: 'Classificação tributária' }, { value: 'DOCUMENT_REVIEW', label: 'Revisão documental' }]} /><div className="form-grid two"><Field label="Início" type="date" value={form.periodStart} onChange={value => setForm({ ...form, periodStart: value })} /><Field label="Fim" type="date" value={form.periodEnd} onChange={value => setForm({ ...form, periodEnd: value })} /></div><button className="primary" disabled={!form.companyId}>Criar auditoria</button></form></Modal>}</PageFrame>;
 }
 
+const INVITABLE_ROLES = ['ADMIN_TENANT', 'CONTADOR', 'EMPRESARIO', 'FISCAL', 'OPERADOR'];
+
 function UsersPage() {
-  const [items, setItems] = useState<Array<{ id: string; name: string; email: string; role: string; status: string; createdAt: string }>>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  useEffect(() => { userApi.list().then(setItems).catch(err => setError(readError(err, 'Não foi possível carregar os usuários.'))).finally(() => setLoading(false)); }, []);
-  return <PageFrame title="Usuários" subtitle="Acompanhe as pessoas com acesso ao seu ambiente." action={<button className="secondary" disabled><Plus size={16} /> Convite em breve</button>}>
-    {error && <div className="alert error">{error}</div>}<section className="panel"><PanelHeader title="Equipe do ambiente" subtitle="Permissões e status dos usuários cadastrados." />{loading ? <LoadingRows /> : <div className="table-wrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Status</th><th>Entrada</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><UserRound size={15} /></span><div><b>{item.name}</b><small>{item.email}</small></div></div></td><td>{roleLabel(item.role)}</td><td><StatusBadge value={item.status} /></td><td>{formatDate(item.createdAt)}</td></tr>)}</tbody></table></div>}</section></PageFrame>;
+  const [items, setItems] = useState<Array<{ id: string; name: string; email: string; role: string; status: string; createdAt: string }>>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [showInvite, setShowInvite] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function load() {
+    try {
+      setLoading(true); setError('');
+      const [users, pending] = await Promise.all([userApi.list(), invitationApi.list()]);
+      setItems(users); setInvitations(pending);
+    } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar os usuários.')); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void load(); }, []);
+
+  async function revoke(invitation: Invitation) {
+    if (!window.confirm(`Revogar o convite para ${invitation.email}?`)) return;
+    try { await invitationApi.revoke(invitation.id); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível revogar o convite.')); }
+  }
+
+  return <PageFrame title="Usuários" subtitle="Acompanhe as pessoas com acesso ao seu ambiente." action={<button className="primary small" onClick={() => setShowInvite(true)}><UserPlus size={16} /> Convidar usuário</button>}>
+    {error && <div className="alert error">{error}</div>}
+    <section className="panel"><PanelHeader title="Equipe do ambiente" subtitle="Permissões e status dos usuários cadastrados." />{loading ? <LoadingRows /> : <div className="table-wrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Status</th><th>Entrada</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><UserRound size={15} /></span><div><b>{item.name}</b><small>{item.email}</small></div></div></td><td>{roleLabel(item.role)}</td><td><StatusBadge value={item.status} /></td><td>{formatDate(item.createdAt)}</td></tr>)}</tbody></table></div>}</section>
+    <section className="panel"><PanelHeader title="Convites pendentes" subtitle="Convites enviados que ainda não foram aceitos." />{loading ? <LoadingRows /> : invitations.length === 0 ? <EmptyState icon={Mail} title="Nenhum convite pendente" description="Convide colegas para colaborar no mesmo ambiente." /> : <div className="table-wrap"><table><thead><tr><th>E-mail</th><th>Perfil</th><th>Convidado por</th><th>Expira em</th><th /></tr></thead><tbody>{invitations.map(item => <tr key={item.id}><td>{item.email}</td><td>{roleLabel(item.role)}</td><td>{item.invitedBy?.name || '—'}</td><td>{formatDate(item.expiresAt)}</td><td><button className="icon-btn danger" onClick={() => void revoke(item)} aria-label="Revogar"><X size={15} /></button></td></tr>)}</tbody></table></div>}</section>
+    {showInvite && <InviteForm onClose={() => setShowInvite(false)} onSaved={() => { setShowInvite(false); void load(); }} />}
+  </PageFrame>;
+}
+
+function InviteForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('OPERADOR');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    try { setSaving(true); setError(''); await invitationApi.create({ email: email.trim(), role }); onSaved(); }
+    catch (err: unknown) { setError(readError(err, 'Não foi possível enviar o convite.')); }
+    finally { setSaving(false); }
+  }
+
+  return <Modal title="Convidar usuário" subtitle="Envie um convite por e-mail para adicionar alguém ao seu ambiente." onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      <Field label="E-mail" value={email} onChange={setEmail} placeholder="colega@empresa.com" type="email" required />
+      <SelectField label="Perfil" value={role} onChange={setRole} options={INVITABLE_ROLES.map(value => ({ value, label: roleLabel(value) }))} />
+      {error && <div className="alert error">{error}</div>}
+      <button className="primary" disabled={saving || !email}>{saving ? 'Enviando...' : 'Enviar convite'}</button>
+    </form>
+  </Modal>;
 }
 
 function SettingsPage({ user }: { user: AuthUser }) {

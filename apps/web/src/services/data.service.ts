@@ -68,10 +68,6 @@ export const dashboardApi = {
   summary: () => api.get<DashboardSummary>('/dashboard/summary').then(r => r.data),
 };
 
-export const userApi = {
-  list: () => api.get('/users').then(r => r.data),
-};
-
 export const reformApi = {
   summary: () => api.get<ReformSummary>('/tax-reform/summary').then(r => r.data),
   readiness: () => api.get<ReformReadiness>('/tax-reform/readiness').then(r => r.data),

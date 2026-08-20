@@ -26,6 +26,16 @@ export async function register(data: RegisterData): Promise<RegisterResponse> {
   return (await api.post<RegisterResponse>('/auth/register', data)).data;
 }
 
+export interface AcceptInviteData { id: string; token: string; name: string; password: string }
+
+export async function acceptInvite(data: AcceptInviteData): Promise<LoginResponse> {
+  const result = (await api.post<LoginResponse>('/invitations/accept', data)).data;
+  localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
+  localStorage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
+  localStorage.setItem(USER_KEY, JSON.stringify(result.user));
+  return result;
+}
+
 export async function me(): Promise<AuthUser> {
   const result = (await api.get<AuthUser>('/auth/me')).data;
   localStorage.setItem(USER_KEY, JSON.stringify(result));

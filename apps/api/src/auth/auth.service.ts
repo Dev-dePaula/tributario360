@@ -12,7 +12,7 @@ import { requiredEnv } from '../common/required-env';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 
-type AuthUserRecord = {
+export type AuthUserRecord = {
   id: string;
   name: string;
   email: string;
