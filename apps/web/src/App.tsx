@@ -1,0 +1,287 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Activity, ArrowUpRight, BarChart3, Bell, BookOpenCheck, Box, Building2, Landmark,
+  ChevronDown, ClipboardCheck, FileCheck2, FileText, FolderKanban, LayoutDashboard,
+  LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, Truck,
+  UserRound, Users, X, Zap,
+} from 'lucide-react';
+import { AuthUser, getStoredToken, getStoredUser, login, logout as logoutSession, me, register } from './services/auth.service';
+import { TaxReformPage } from './pages/TaxReformPage';
+import {
+  Audit, auditApi, Company, companyApi, Contact, customerApi, DashboardSummary, dashboardApi,
+  documentApi, FiscalDocument, Product, productApi, ServiceItem, serviceApi, supplierApi, userApi,
+} from './services/data.service';
+
+function App() {
+  const [user, setUser] = useState<AuthUser | null>(() => getStoredToken() ? getStoredUser() : null);
+
+  return (
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" onAuth={setUser} />} />
+      <Route path="/cadastro" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuth={setUser} />} />
+      <Route path="/*" element={user ? <AppLayout user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />} />
+    </Routes>
+  );
+}
+
+function AuthPage({ mode, onAuth }: { mode: 'login' | 'register'; onAuth: (user: AuthUser) => void }) {
+  const navigate = useNavigate();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    if (password.length < 8) return setMessage('A senha deve ter pelo menos 8 caracteres.');
+    if (mode === 'register' && !name.trim()) return setMessage('Informe seu nome.');
+
+    try {
+      setLoading(true);
+      if (mode === 'register') {
+        const created = await register({ name: name.trim(), email: email.trim(), password });
+        const logged = await login({ email: created.email, password });
+        onAuth(logged.user);
+      } else {
+        const logged = await login({ email: email.trim(), password });
+        onAuth(logged.user);
+      }
+      navigate('/', { replace: true });
+    } catch (error: unknown) {
+      setMessage(readError(error, 'Não foi possível concluir a operação.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <section className="auth-brand">
+        <div className="brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
+        <div className="brand-copy">
+          <span className="pill">Plataforma de gestão tributária</span>
+          <h1>Decisões fiscais mais seguras, todos os dias.</h1>
+          <p>Centralize empresas, cadastros, documentos e auditorias em um ambiente profissional, organizado e preparado para evoluir.</p>
+          <div className="trust-row"><span><ShieldCheck size={16} /> Ambiente protegido</span><span><Activity size={16} /> Visão em tempo real</span></div>
+        </div>
+        <small className="copyright">© 2026 Tributário360 · Gestão inteligente para o seu negócio</small>
+      </section>
+      <section className="auth-form">
+        <div className="form-card">
+          <div className="mobile-brand brand"><div className="brand-icon"><ShieldCheck size={25} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Inteligência tributária</small></div></div>
+          <span className="eyebrow">ACESSO À PLATAFORMA</span>
+          <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Crie seu ambiente'}</h2>
+          <p>{mode === 'login' ? 'Entre para acompanhar sua operação tributária.' : 'Comece com um workspace seguro para sua equipe.'}</p>
+          <form onSubmit={submit}>
+            {mode === 'register' && <Field label="Nome completo" value={name} onChange={setName} placeholder="Seu nome" />}
+            <Field label="E-mail corporativo" value={email} onChange={setEmail} placeholder="voce@empresa.com" type="email" />
+            <Field label="Senha" value={password} onChange={setPassword} placeholder="Mínimo de 8 caracteres" type="password" />
+            {message && <div className="alert error">{message}</div>}
+            <button className="primary" disabled={loading}>{loading ? 'Processando...' : mode === 'login' ? 'Entrar na plataforma' : 'Criar ambiente'}</button>
+          </form>
+          <button className="link-button" onClick={() => { setMessage(''); navigate(mode === 'login' ? '/cadastro' : '/login'); }}>
+            {mode === 'login' ? 'Ainda não tenho uma conta' : 'Já tenho uma conta'}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AppLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const navItems = [
+    { to: '/', label: 'Visão geral', icon: LayoutDashboard, end: true },
+    { to: '/empresas', label: 'Empresas', icon: Building2 },
+    { to: '/produtos', label: 'Produtos', icon: Package },
+    { to: '/servicos', label: 'Serviços', icon: Box },
+    { to: '/clientes', label: 'Clientes', icon: Users },
+    { to: '/fornecedores', label: 'Fornecedores', icon: Truck },
+    { to: '/documentos', label: 'Documentos fiscais', icon: FileText },
+    { to: '/auditorias', label: 'Auditorias', icon: ClipboardCheck },
+    { to: '/reforma', label: 'Reforma tributária', icon: Landmark },
+  ];
+  const utilityItems = [
+    { to: '/usuarios', label: 'Usuários', icon: UserRound },
+    { to: '/configuracoes', label: 'Configurações', icon: Settings },
+  ];
+
+  const current = [...navItems, ...utilityItems].find(item => item.to === location.pathname);
+
+  async function handleLogout() {
+    try { setLoggingOut(true); await logoutSession(); } finally { onLogout(); navigate('/login', { replace: true }); }
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
+        <div className="side-head">
+          <div className="brand"><div className="brand-icon"><ShieldCheck size={21} /></div><div><strong>TRIBUTÁRIO<span>360</span></strong><small>Workspace fiscal</small></div></div>
+          <button className="icon-btn mobile-only" onClick={() => setMenuOpen(false)} aria-label="Fechar menu"><X size={19} /></button>
+        </div>
+        <div className="workspace-switch"><div className="workspace-mark">T</div><div><small>AMBIENTE ATUAL</small><b>{user.tenant?.name || 'Minha organização'}</b></div><ChevronDown size={15} /></div>
+        <nav className="primary-nav">
+          <span className="nav-label">OPERAÇÃO</span>
+          {navItems.map(item => <NavItem key={item.to} {...item} onClick={() => setMenuOpen(false)} />)}
+          <span className="nav-label second">ADMINISTRAÇÃO</span>
+          {utilityItems.map(item => <NavItem key={item.to} {...item} onClick={() => setMenuOpen(false)} />)}
+        </nav>
+        <div className="sidebar-footer"><div className="security-note"><ShieldCheck size={16} /><span>Seus dados estão protegidos</span></div><button className="logout" onClick={handleLogout} disabled={loggingOut}><LogOut size={17} />{loggingOut ? 'Saindo...' : 'Encerrar sessão'}</button></div>
+      </aside>
+      <main className="main">
+        <header className="topbar">
+          <button className="icon-btn mobile-only" onClick={() => setMenuOpen(true)} aria-label="Abrir menu"><Menu size={20} /></button>
+          <div className="top-heading"><span className="eyebrow">WORKSPACE / {current?.label?.toUpperCase() || 'PLATAFORMA'}</span><h2>{current?.label || 'Visão geral'}</h2></div>
+          <div className="top-actions"><button className="top-icon" aria-label="Notificações"><Bell size={18} /><i /></button><div className="top-user"><div className="avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(user.role)}</small></div><ChevronDown size={15} /></div></div>
+        </header>
+        <div className="content"><Routes><Route path="/" element={<DashboardPage user={user} />} /><Route path="/empresas" element={<CompaniesPage />} /><Route path="/produtos" element={<ProductsPage />} /><Route path="/servicos" element={<ServicesPage />} /><Route path="/clientes" element={<ContactsPage mode="customers" />} /><Route path="/fornecedores" element={<ContactsPage mode="suppliers" />} /><Route path="/documentos" element={<DocumentsPage />} /><Route path="/auditorias" element={<AuditsPage />} /><Route path="/reforma" element={<TaxReformPage />} />
+<Route path="/usuarios" element={<UsersPage />} /><Route path="/configuracoes" element={<SettingsPage user={user} />} /><Route path="*" element={<NotFound />} /></Routes></div>
+      </main>
+    </div>
+  );
+}
+
+function NavItem({ to, label, icon: Icon, end, onClick }: { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; onClick: () => void }) {
+  return <NavLink to={to} end={end} onClick={onClick} className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'}><Icon size={17} /><span>{label}</span></NavLink>;
+}
+
+function DashboardPage({ user }: { user: AuthUser }) {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function load() {
+    try { setLoading(true); setError(''); const [data, companyList] = await Promise.all([dashboardApi.summary(), companyApi.list()]); setSummary(data); setCompanies(companyList); }
+    catch (err: unknown) { setError(readError(err, 'Não foi possível carregar a visão geral.')); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void load(); }, []);
+
+  const metrics = [
+    { label: 'Empresas ativas', value: summary?.companies ?? 0, icon: Building2, tone: 'blue' },
+    { label: 'Produtos cadastrados', value: summary?.products ?? 0, icon: Package, tone: 'violet' },
+    { label: 'Documentos fiscais', value: summary?.documents ?? 0, icon: FileCheck2, tone: 'green' },
+    { label: 'Auditorias realizadas', value: summary?.audits ?? 0, icon: ClipboardCheck, tone: 'orange' },
+  ];
+
+  return <PageFrame title={`Olá, ${user.name.split(' ')[0]}`} subtitle="Acompanhe os principais indicadores do seu ambiente fiscal." action={<button className="secondary" onClick={() => void load()}><RefreshCw size={16} /> Atualizar</button>}>
+    {error && <div className="alert error">{error}</div>}
+    <section className="hero-card"><div><span className="pill dark">CENTRO DE CONTROLE</span><h1>Uma visão clara para cada decisão tributária.</h1><p>Organize seus cadastros, acompanhe documentos e prepare sua operação para automações com segurança.</p><div className="hero-actions"><a href="/empresas" className="hero-link">Gerenciar empresas <ArrowUpRight size={16} /></a><span><Zap size={16} /> Ambiente pronto para evoluir</span></div></div><div className="hero-graphic"><BarChart3 size={72} /><div className="graphic-line" /></div></section>
+    <section className="metric-grid">{metrics.map(metric => <MetricCard key={metric.label} {...metric} loading={loading} />)}</section>
+    <div className="dashboard-grid"><section className="panel"><PanelHeader title="Empresas recentes" subtitle="Os ambientes cadastrados na sua organização." action={<a className="text-link" href="/empresas">Ver todas <ArrowUpRight size={14} /></a>} />{loading ? <LoadingRows /> : companies.length === 0 ? <EmptyState icon={Building2} title="Nenhuma empresa cadastrada" description="Cadastre sua primeira empresa para iniciar a operação." link="/empresas" /> : <div className="table-wrap"><table><thead><tr><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Status</th></tr></thead><tbody>{companies.slice(0, 5).map(company => <tr key={company.id}><td><div className="cell-main"><span className="table-avatar"><Building2 size={15} /></span><div><b>{company.tradeName || company.legalName}</b><small>{company.legalName}</small></div></div></td><td>{formatCnpj(company.cnpj)}</td><td>{taxRegimeLabel(company.taxRegime)}</td><td><StatusBadge value={company.status} /></td></tr>)}</tbody></table></div>}</section><section className="panel activity-panel"><PanelHeader title="Próximos passos" subtitle="Recomendações para completar seu ambiente." /><div className="step-list"><Step icon={Building2} title="Cadastre suas empresas" description="Mantenha CNPJ e regime tributário atualizados." done={companies.length > 0} /><Step icon={Package} title="Organize os produtos" description="Adicione NCM, CEST e demais classificações." done={Boolean(summary?.products)} /><Step icon={ClipboardCheck} title="Execute uma auditoria" description="Identifique pendências antes do fechamento." done={Boolean(summary?.audits)} /></div></section></div>
+  </PageFrame>;
+}
+
+function CompaniesPage() {
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [editing, setEditing] = useState<Company | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function load() { try { setLoading(true); setCompanies(await companyApi.list()); } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar as empresas.')); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, []);
+  const filtered = companies.filter(item => `${item.legalName} ${item.tradeName || ''} ${item.cnpj}`.toLowerCase().includes(query.toLowerCase()));
+
+  async function remove(company: Company) { if (!window.confirm(`Inativar ${company.tradeName || company.legalName}?`)) return; try { await companyApi.remove(company.id); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível inativar a empresa.')); } }
+
+  return <PageFrame title="Empresas" subtitle="Cadastre e mantenha os ambientes fiscais da sua organização." action={<><button className="secondary" onClick={() => void load()}><RefreshCw size={16} /> Atualizar</button><button className="primary small" onClick={() => { setEditing(null); setShowForm(true); }}><Plus size={16} /> Nova empresa</button></>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por empresa ou CNPJ" /></div><span className="result-count">{filtered.length} empresa(s)</span></div>{loading ? <LoadingRows /> : filtered.length === 0 ? <EmptyState icon={Building2} title="Nenhuma empresa encontrada" description="Ajuste sua busca ou cadastre a primeira empresa." /> : <div className="table-wrap"><table><thead><tr><th>Empresa</th><th>CNPJ</th><th>Regime tributário</th><th>Localização</th><th>Status</th><th /></tr></thead><tbody>{filtered.map(company => <tr key={company.id}><td><div className="cell-main"><span className="table-avatar"><Building2 size={15} /></span><div><b>{company.tradeName || company.legalName}</b><small>{company.legalName}</small></div></div></td><td>{formatCnpj(company.cnpj)}</td><td>{taxRegimeLabel(company.taxRegime)}</td><td>{company.city || '—'}{company.state ? ` / ${company.state}` : ''}</td><td><StatusBadge value={company.status} /></td><td><div className="row-actions"><button className="icon-btn" onClick={() => { setEditing(company); setShowForm(true); }} aria-label="Editar"><Settings size={15} /></button><button className="icon-btn danger" onClick={() => void remove(company)} aria-label="Inativar"><X size={15} /></button></div></td></tr>)}</tbody></table></div>}</section>{showForm && <CompanyForm company={editing} onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); void load(); }} />}</PageFrame>;
+}
+
+function ProductsPage() {
+  const [companies, setCompanies] = useState<Company[]>([]); const [items, setItems] = useState<Product[]>([]); const [form, setForm] = useState({ companyId: '', name: '', sku: '', ncm: '', cest: '', unit: 'UN' }); const [showForm, setShowForm] = useState(false); const [query, setQuery] = useState(''); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  async function load() { try { setLoading(true); const [companyList, productList] = await Promise.all([companyApi.list(), productApi.list()]); setCompanies(companyList); setItems(productList); if (!form.companyId && companyList[0]) setForm(current => ({ ...current, companyId: companyList[0].id })); } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar os produtos.')); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, []);
+  const filtered = items.filter(item => `${item.name} ${item.sku || ''} ${item.ncm || ''}`.toLowerCase().includes(query.toLowerCase()));
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { await productApi.create({ ...form, active: true }); setShowForm(false); setForm(current => ({ ...current, name: '', sku: '', ncm: '', cest: '' })); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível salvar o produto.')); } }
+  return <PageFrame title="Produtos" subtitle="Catálogo de produtos e classificações fiscais." action={<button className="primary small" onClick={() => setShowForm(true)}><Plus size={16} /> Novo produto</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar produto, SKU ou NCM" /></div><span className="result-count">{filtered.length} produto(s)</span></div>{loading ? <LoadingRows /> : filtered.length === 0 ? <EmptyState icon={Package} title="Nenhum produto cadastrado" description="Adicione produtos para organizar as classificações fiscais." /> : <div className="table-wrap"><table><thead><tr><th>Produto</th><th>SKU</th><th>NCM</th><th>Empresa</th><th>Status</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><b>{item.name}</b><small>{item.unit || 'Unidade não informada'}</small></td><td>{item.sku || '—'}</td><td>{item.ncm || '—'}</td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td><StatusBadge value={item.active ? 'ACTIVE' : 'INACTIVE'} /></td><td><button className="icon-btn danger" onClick={() => productApi.remove(item.id).then(load)} aria-label="Inativar"><X size={15} /></button></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title="Novo produto" subtitle="Cadastre o produto e suas informações fiscais." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><Field label="Nome do produto" value={form.name} onChange={value => setForm({ ...form, name: value })} required /><div className="form-grid two"><Field label="SKU" value={form.sku} onChange={value => setForm({ ...form, sku: value })} /><Field label="Unidade" value={form.unit} onChange={value => setForm({ ...form, unit: value })} /></div><div className="form-grid two"><Field label="NCM" value={form.ncm} onChange={value => setForm({ ...form, ncm: value })} /><Field label="CEST" value={form.cest} onChange={value => setForm({ ...form, cest: value })} /></div><button className="primary" disabled={!form.companyId || !form.name}>Salvar produto</button></form></Modal>}</PageFrame>;
+}
+
+function ServicesPage() {
+  const [companies, setCompanies] = useState<Company[]>([]); const [items, setItems] = useState<ServiceItem[]>([]); const [form, setForm] = useState({ companyId: '', name: '', code: '', nbs: '', municipality: '' }); const [showForm, setShowForm] = useState(false); const [query, setQuery] = useState(''); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  async function load() { try { setLoading(true); const [companyList, serviceList] = await Promise.all([companyApi.list(), serviceApi.list()]); setCompanies(companyList); setItems(serviceList); if (!form.companyId && companyList[0]) setForm(current => ({ ...current, companyId: companyList[0].id })); } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar os serviços.')); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, []);
+  const filtered = items.filter(item => `${item.name} ${item.code || ''} ${item.nbs || ''}`.toLowerCase().includes(query.toLowerCase()));
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { await serviceApi.create({ ...form, active: true }); setShowForm(false); setForm(current => ({ ...current, name: '', code: '', nbs: '', municipality: '' })); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível salvar o serviço.')); } }
+  return <PageFrame title="Serviços" subtitle="Serviços prestados, códigos e referências municipais." action={<button className="primary small" onClick={() => setShowForm(true)}><Plus size={16} /> Novo serviço</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar serviço, código ou NBS" /></div><span className="result-count">{filtered.length} serviço(s)</span></div>{loading ? <LoadingRows /> : filtered.length === 0 ? <EmptyState icon={Box} title="Nenhum serviço cadastrado" description="Adicione os serviços para organizar sua operação." /> : <div className="table-wrap"><table><thead><tr><th>Serviço</th><th>Código</th><th>NBS</th><th>Empresa</th><th>Status</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><b>{item.name}</b><small>{item.municipality || 'Município não informado'}</small></td><td>{item.code || '—'}</td><td>{item.nbs || '—'}</td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td><StatusBadge value={item.active ? 'ACTIVE' : 'INACTIVE'} /></td><td><button className="icon-btn danger" onClick={() => serviceApi.remove(item.id).then(load)} aria-label="Inativar"><X size={15} /></button></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title="Novo serviço" subtitle="Cadastre o serviço prestado e os dados de referência." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><Field label="Nome do serviço" value={form.name} onChange={value => setForm({ ...form, name: value })} required /><div className="form-grid two"><Field label="Código interno" value={form.code} onChange={value => setForm({ ...form, code: value })} /><Field label="NBS" value={form.nbs} onChange={value => setForm({ ...form, nbs: value })} /></div><Field label="Município" value={form.municipality} onChange={value => setForm({ ...form, municipality: value })} /><button className="primary" disabled={!form.companyId || !form.name}>Salvar serviço</button></form></Modal>}</PageFrame>;
+}
+
+function ContactsPage({ mode }: { mode: 'customers' | 'suppliers' }) {
+  const isCustomer = mode === 'customers'; const title = isCustomer ? 'Clientes' : 'Fornecedores'; const Icon = isCustomer ? Users : Truck; const [companies, setCompanies] = useState<Company[]>([]); const [items, setItems] = useState<Contact[]>([]); const [form, setForm] = useState({ companyId: '', document: '', name: '', email: '', phone: '', state: '', city: '' }); const [showForm, setShowForm] = useState(false); const [query, setQuery] = useState(''); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  const contactApi = isCustomer ? customerApi : supplierApi;
+  async function load() { try { setLoading(true); const [companyList, contactList] = await Promise.all([companyApi.list(), contactApi.list()]); setCompanies(companyList); setItems(contactList); if (!form.companyId && companyList[0]) setForm(current => ({ ...current, companyId: companyList[0].id })); } catch (err: unknown) { setError(readError(err, `Não foi possível carregar ${title.toLowerCase()}.`)); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, [mode]);
+  const filtered = items.filter(item => `${item.name} ${item.document} ${item.email || ''}`.toLowerCase().includes(query.toLowerCase()));
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { await contactApi.create(form); setShowForm(false); setForm(current => ({ ...current, document: '', name: '', email: '', phone: '', state: '', city: '' })); await load(); } catch (err: unknown) { setError(readError(err, `Não foi possível salvar ${title.toLowerCase().slice(0, -1)}.`)); } }
+  return <PageFrame title={title} subtitle={isCustomer ? 'Relacionamento e documentos dos seus clientes.' : 'Parceiros e fornecedores da sua operação.'} action={<button className="primary small" onClick={() => setShowForm(true)}><Plus size={16} /> Novo {isCustomer ? 'cliente' : 'fornecedor'}</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Buscar ${title.toLowerCase()}`} /></div><span className="result-count">{filtered.length} registro(s)</span></div>{loading ? <LoadingRows /> : filtered.length === 0 ? <EmptyState icon={Icon} title={`Nenhum ${isCustomer ? 'cliente' : 'fornecedor'} cadastrado`} description="Cadastre o primeiro registro para começar." /> : <div className="table-wrap"><table><thead><tr><th>Nome</th><th>Documento</th><th>Contato</th><th>Empresa</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><Icon size={15} /></span><div><b>{item.name}</b><small>{item.city || 'Localização não informada'}</small></div></div></td><td>{item.document}</td><td>{item.email || item.phone || '—'}</td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td><button className="icon-btn danger" onClick={() => contactApi.remove(item.id).then(load)} aria-label="Remover"><X size={15} /></button></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title={`Novo ${isCustomer ? 'cliente' : 'fornecedor'}`} subtitle="Informe os dados principais do cadastro." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><Field label="Nome / razão social" value={form.name} onChange={value => setForm({ ...form, name: value })} required /><Field label="CPF ou CNPJ" value={form.document} onChange={value => setForm({ ...form, document: value })} required /><div className="form-grid two"><Field label="E-mail" type="email" value={form.email} onChange={value => setForm({ ...form, email: value })} /><Field label="Telefone" value={form.phone} onChange={value => setForm({ ...form, phone: value })} /></div><div className="form-grid two"><Field label="UF" value={form.state} onChange={value => setForm({ ...form, state: value.toUpperCase().slice(0, 2) })} /><Field label="Cidade" value={form.city} onChange={value => setForm({ ...form, city: value })} /></div><button className="primary" disabled={!form.companyId || !form.name || !form.document}>Salvar cadastro</button></form></Modal>}</PageFrame>;
+}
+
+function DocumentsPage() {
+  const [companies, setCompanies] = useState<Company[]>([]); const [items, setItems] = useState<FiscalDocument[]>([]); const [showForm, setShowForm] = useState(false); const [form, setForm] = useState({ companyId: '', documentType: 'NF-e', documentNumber: '', series: '', issueDate: new Date().toISOString().slice(0, 10), totalValue: '', status: 'RECEIVED' }); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  async function load() { try { setLoading(true); const [companyList, documentList] = await Promise.all([companyApi.list(), documentApi.list()]); setCompanies(companyList); setItems(documentList); if (!form.companyId && companyList[0]) setForm(current => ({ ...current, companyId: companyList[0].id })); } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar os documentos.')); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, []);
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { await documentApi.create(form); setShowForm(false); setForm(current => ({ ...current, documentNumber: '', series: '', totalValue: '' })); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível registrar o documento.')); } }
+  return <PageFrame title="Documentos fiscais" subtitle="Controle de entradas, saídas e documentos vinculados às empresas." action={<button className="primary small" onClick={() => setShowForm(true)}><Plus size={16} /> Registrar documento</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><PanelHeader title="Documentos recentes" subtitle="Registros organizados por data de emissão." action={<button className="secondary" onClick={() => void load()}><RefreshCw size={16} /> Atualizar</button>} />{loading ? <LoadingRows /> : items.length === 0 ? <EmptyState icon={FileText} title="Nenhum documento registrado" description="Registre seu primeiro documento fiscal para acompanhar a operação." /> : <div className="table-wrap"><table><thead><tr><th>Documento</th><th>Empresa</th><th>Emissão</th><th>Valor total</th><th>Status</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div><b>{item.documentType} {item.documentNumber || 'sem número'}</b><small>{item.series ? `Série ${item.series}` : 'Sem série'}</small></div></td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td>{formatDate(item.issueDate)}</td><td>{formatCurrency(item.totalValue)}</td><td><StatusBadge value={item.status} /></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title="Registrar documento fiscal" subtitle="Registre os dados essenciais do documento." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><div className="form-grid two"><SelectField label="Tipo" value={form.documentType} onChange={value => setForm({ ...form, documentType: value })} options={['NF-e', 'NFS-e', 'CT-e', 'NFC-e'].map(value => ({ value, label: value }))} /><Field label="Número" value={form.documentNumber} onChange={value => setForm({ ...form, documentNumber: value })} /></div><div className="form-grid two"><Field label="Série" value={form.series} onChange={value => setForm({ ...form, series: value })} /><Field label="Data de emissão" type="date" value={form.issueDate} onChange={value => setForm({ ...form, issueDate: value })} required /></div><div className="form-grid two"><Field label="Valor total" type="number" value={form.totalValue} onChange={value => setForm({ ...form, totalValue: value })} required /><SelectField label="Status" value={form.status} onChange={value => setForm({ ...form, status: value })} options={[{ value: 'RECEIVED', label: 'Recebido' }, { value: 'VALIDATED', label: 'Validado' }, { value: 'PENDING', label: 'Pendente' }]} /></div><button className="primary" disabled={!form.companyId || !form.totalValue}>Salvar documento</button></form></Modal>}</PageFrame>;
+}
+
+function AuditsPage() {
+  const [companies, setCompanies] = useState<Company[]>([]); const [items, setItems] = useState<Audit[]>([]); const [showForm, setShowForm] = useState(false); const [form, setForm] = useState({ companyId: '', type: 'REVIEW_PERIOD', periodStart: '', periodEnd: '' }); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  async function load() { try { setLoading(true); const [companyList, auditList] = await Promise.all([companyApi.list(), auditApi.list()]); setCompanies(companyList); setItems(auditList); if (!form.companyId && companyList[0]) setForm(current => ({ ...current, companyId: companyList[0].id })); } catch (err: unknown) { setError(readError(err, 'Não foi possível carregar as auditorias.')); } finally { setLoading(false); } }
+  useEffect(() => { void load(); }, []);
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { await auditApi.create({ ...form, periodStart: form.periodStart || undefined, periodEnd: form.periodEnd || undefined }); setShowForm(false); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível criar a auditoria.')); } }
+  return <PageFrame title="Auditorias" subtitle="Identifique riscos, pendências e oportunidades de melhoria fiscal." action={<button className="primary small" onClick={() => setShowForm(true)}><Plus size={16} /> Nova auditoria</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><PanelHeader title="Histórico de auditorias" subtitle="Acompanhe o ciclo de análise por empresa." />{loading ? <LoadingRows /> : items.length === 0 ? <EmptyState icon={ClipboardCheck} title="Nenhuma auditoria realizada" description="Crie uma auditoria para começar a monitorar sua conformidade." /> : <div className="table-wrap"><table><thead><tr><th>Tipo</th><th>Empresa</th><th>Período</th><th>Achados</th><th>Status</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><b>{auditTypeLabel(item.type)}</b><small>{item.score ? `Score ${item.score}` : 'Score pendente'}</small></td><td>{item.company?.tradeName || item.company?.legalName || '—'}</td><td>{item.periodStart ? formatDate(item.periodStart) : '—'} — {item.periodEnd ? formatDate(item.periodEnd) : '—'}</td><td>{item.findings?.length ?? 0}</td><td><StatusBadge value={item.status} /></td></tr>)}</tbody></table></div>}</section>{showForm && <Modal title="Nova auditoria" subtitle="Defina a empresa e o período de análise." onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={submit}><SelectField label="Empresa" value={form.companyId} onChange={value => setForm({ ...form, companyId: value })} options={companies.map(item => ({ value: item.id, label: item.tradeName || item.legalName }))} /><SelectField label="Tipo de auditoria" value={form.type} onChange={value => setForm({ ...form, type: value })} options={[{ value: 'REVIEW_PERIOD', label: 'Revisão de período' }, { value: 'TAX_CLASSIFICATION', label: 'Classificação tributária' }, { value: 'DOCUMENT_REVIEW', label: 'Revisão documental' }]} /><div className="form-grid two"><Field label="Início" type="date" value={form.periodStart} onChange={value => setForm({ ...form, periodStart: value })} /><Field label="Fim" type="date" value={form.periodEnd} onChange={value => setForm({ ...form, periodEnd: value })} /></div><button className="primary" disabled={!form.companyId}>Criar auditoria</button></form></Modal>}</PageFrame>;
+}
+
+function UsersPage() {
+  const [items, setItems] = useState<Array<{ id: string; name: string; email: string; role: string; status: string; createdAt: string }>>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  useEffect(() => { userApi.list().then(setItems).catch(err => setError(readError(err, 'Não foi possível carregar os usuários.'))).finally(() => setLoading(false)); }, []);
+  return <PageFrame title="Usuários" subtitle="Acompanhe as pessoas com acesso ao seu ambiente." action={<button className="secondary" disabled><Plus size={16} /> Convite em breve</button>}>
+    {error && <div className="alert error">{error}</div>}<section className="panel"><PanelHeader title="Equipe do ambiente" subtitle="Permissões e status dos usuários cadastrados." />{loading ? <LoadingRows /> : <div className="table-wrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Status</th><th>Entrada</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><UserRound size={15} /></span><div><b>{item.name}</b><small>{item.email}</small></div></div></td><td>{roleLabel(item.role)}</td><td><StatusBadge value={item.status} /></td><td>{formatDate(item.createdAt)}</td></tr>)}</tbody></table></div>}</section></PageFrame>;
+}
+
+function SettingsPage({ user }: { user: AuthUser }) {
+  return <PageFrame title="Configurações" subtitle="Informações do perfil e do ambiente atual."><div className="settings-grid"><section className="panel settings-card"><div className="settings-icon"><UserRound size={20} /></div><h3>Meu perfil</h3><p>Dados do usuário autenticado e permissões atuais.</p><div className="profile-row"><div className="profile-avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><span>{user.email}</span></div></div><dl className="detail-list"><div><dt>Perfil</dt><dd>{roleLabel(user.role)}</dd></div><div><dt>Status</dt><dd><StatusBadge value={user.status} /></dd></div><div><dt>Ambiente</dt><dd>{user.tenant?.name || 'Workspace atual'}</dd></div></dl></section><section className="panel settings-card"><div className="settings-icon violet"><Settings size={20} /></div><h3>Segurança e sessão</h3><p>Boas práticas para manter o acesso protegido.</p><div className="security-list"><div><ShieldCheck size={17} /><span><b>Autenticação JWT</b><small>Sessão com access token curto e renovação automática.</small></span></div><div><BookOpenCheck size={17} /><span><b>Isolamento por ambiente</b><small>Os dados são filtrados pelo tenant autenticado.</small></span></div><div><Bell size={17} /><span><b>Notificações</b><small>Central de alertas preparada para a próxima etapa.</small></span></div></div></section></div></PageFrame>;
+}
+
+function CompanyForm({ company, onClose, onSaved }: { company: Company | null; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({ cnpj: company?.cnpj || '', legalName: company?.legalName || '', tradeName: company?.tradeName || '', taxRegime: company?.taxRegime || 'SIMPLES_NACIONAL', state: company?.state || '', city: company?.city || '', cnae: company?.cnae || '' }); const [saving, setSaving] = useState(false); const [error, setError] = useState('');
+  async function submit(event: React.FormEvent) { event.preventDefault(); try { setSaving(true); setError(''); const payload = { ...form, cnpj: form.cnpj.replace(/\D/g, '') }; if (company) await companyApi.update(company.id, payload); else await companyApi.create(payload); onSaved(); } catch (err: unknown) { setError(readError(err, 'Não foi possível salvar a empresa.')); } finally { setSaving(false); } }
+  return <Modal title={company ? 'Editar empresa' : 'Nova empresa'} subtitle="Mantenha os dados fiscais básicos sempre atualizados." onClose={onClose}><form className="modal-form" onSubmit={submit}><Field label="CNPJ" value={form.cnpj} onChange={value => setForm({ ...form, cnpj: value })} placeholder="Somente números" required /><Field label="Razão social" value={form.legalName} onChange={value => setForm({ ...form, legalName: value })} required /><Field label="Nome fantasia" value={form.tradeName} onChange={value => setForm({ ...form, tradeName: value })} /><SelectField label="Regime tributário" value={form.taxRegime} onChange={value => setForm({ ...form, taxRegime: value })} options={[{ value: 'SIMPLES_NACIONAL', label: 'Simples Nacional' }, { value: 'LUCRO_PRESUMIDO', label: 'Lucro Presumido' }, { value: 'LUCRO_REAL', label: 'Lucro Real' }, { value: 'REGIME_REGULAR', label: 'Regime Regular' }, { value: 'OUTRO', label: 'Outro' }]} /><div className="form-grid two"><Field label="UF" value={form.state} onChange={value => setForm({ ...form, state: value.toUpperCase().slice(0, 2) })} /><Field label="Cidade" value={form.city} onChange={value => setForm({ ...form, city: value })} /></div><Field label="CNAE principal" value={form.cnae} onChange={value => setForm({ ...form, cnae: value })} />{error && <div className="alert error">{error}</div>}<button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar empresa'}</button></form></Modal>;
+}
+
+function PageFrame({ title, subtitle, action, children }: { title: string; subtitle: string; action?: ReactNode; children: ReactNode }) { return <div className="page-frame"><div className="page-header"><div><span className="eyebrow">GESTÃO TRIBUTÁRIA</span><h1>{title}</h1><p>{subtitle}</p></div>{action && <div className="page-actions">{action}</div>}</div>{children}</div>; }
+function PanelHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: ReactNode }) { return <div className="panel-head"><div><h3>{title}</h3><p>{subtitle}</p></div>{action}</div>; }
+function MetricCard({ label, value, icon: Icon, tone, loading }: { label: string; value: number; icon: typeof Building2; tone: string; loading: boolean }) { return <div className="metric"><div className={`metric-icon ${tone}`}><Icon size={19} /></div><div><span>{label}</span><b>{loading ? '—' : value}</b></div><ArrowUpRight className="metric-arrow" size={17} /></div>; }
+function Step({ icon: Icon, title, description, done }: { icon: typeof Building2; title: string; description: string; done: boolean }) { return <div className={done ? 'step done' : 'step'}><div className="step-icon"><Icon size={17} /></div><div><b>{title}</b><span>{description}</span></div><span className="step-state">{done ? 'Concluído' : 'Pendente'}</span></div>; }
+function LoadingRows() { return <div className="loading-rows"><span /><span /><span /><span /></div>; }
+function EmptyState({ icon: Icon, title, description, link }: { icon: typeof Building2; title: string; description: string; link?: string }) { return <div className="empty"><div className="empty-icon"><Icon size={24} /></div><b>{title}</b><span>{description}</span>{link && <a href={link} className="primary small">Abrir módulo</a>}</div>; }
+function Modal({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: ReactNode }) { return <div className="modal-backdrop" role="presentation"><div className="modal" role="dialog" aria-modal="true"><div className="modal-head"><div><h3>{title}</h3><p>{subtitle}</p></div><button className="icon-btn" onClick={onClose} aria-label="Fechar"><X size={18} /></button></div>{children}</div></div>; }
+function Field({ label, value, onChange, type = 'text', placeholder, required }: { label: string; value: string; onChange: (value: string) => void; type?: string; placeholder?: string; required?: boolean }) { return <label className="field"><span>{label}{required && <i>*</i>}</span><input type={type} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} required={required} /></label>; }
+function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }> }) { return <label className="field"><span>{label}</span><select value={value} onChange={event => onChange(event.target.value)} disabled={options.length === 0}><option value="">Selecione</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>; }
+function StatusBadge({ value }: { value: string }) { const normalized = value.toUpperCase(); return <span className={`status ${normalized.toLowerCase()}`}>{statusLabel(normalized)}</span>; }
+function NotFound() { return <PageFrame title="Página não encontrada" subtitle="O endereço informado não corresponde a um módulo disponível."><section className="panel empty"><div className="empty-icon"><FolderKanban size={24} /></div><b>Ops, não encontramos essa página.</b><a href="/" className="primary small">Voltar ao início</a></section></PageFrame>; }
+function readError(error: unknown, fallback: string) { const response = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message; return Array.isArray(response) ? response.join(', ') : response || fallback; }
+function formatCnpj(value: string) { const n = value.replace(/\D/g, ''); return n.length === 14 ? n.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : value; }
+function formatDate(value: string) { return new Intl.DateTimeFormat('pt-BR').format(new Date(value)); }
+function formatCurrency(value: string | number) { return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value)); }
+function statusLabel(value: string) { return ({ ACTIVE: 'Ativo', INACTIVE: 'Inativo', BLOCKED: 'Bloqueado', RECEIVED: 'Recebido', VALIDATED: 'Validado', PENDING: 'Pendente', RUNNING: 'Em andamento', COMPLETED: 'Concluído', FAILED: 'Falhou' } as Record<string, string>)[value] || value.replaceAll('_', ' '); }
+function roleLabel(value: string) { return ({ SUPER_ADMIN: 'Super administrador', ADMIN_TENANT: 'Administrador', CONTADOR: 'Contador', EMPRESARIO: 'Empresário', FISCAL: 'Fiscal', OPERADOR: 'Operador' } as Record<string, string>)[value] || value; }
+function taxRegimeLabel(value: string) { return ({ SIMPLES_NACIONAL: 'Simples Nacional', LUCRO_PRESUMIDO: 'Lucro Presumido', LUCRO_REAL: 'Lucro Real', REGIME_REGULAR: 'Regime Regular', OUTRO: 'Outro' } as Record<string, string>)[value] || value; }
+function auditTypeLabel(value: string) { return ({ REVIEW_PERIOD: 'Revisão de período', TAX_CLASSIFICATION: 'Classificação tributária', DOCUMENT_REVIEW: 'Revisão documental' } as Record<string, string>)[value] || value; }
+
+export default App;

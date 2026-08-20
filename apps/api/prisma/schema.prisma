@@ -1,0 +1,693 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN_TENANT
+  CONTADOR
+  EMPRESARIO
+  FISCAL
+  OPERADOR
+}
+
+enum TaxRegime {
+  SIMPLES_NACIONAL
+  LUCRO_PRESUMIDO
+  LUCRO_REAL
+  REGIME_REGULAR
+  OUTRO
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ClassificationStatus {
+  ACTIVE
+  INACTIVE
+  PENDING_REVIEW
+}
+
+enum RuleStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum TaxComponent {
+  IBS
+  CBS
+  IS
+  ICMS
+  ISS
+  IPI
+  PIS
+  COFINS
+}
+
+enum TaxScenarioType {
+  CURRENT
+  TRANSITION
+  REFORM
+  CUSTOM
+}
+
+enum TaxSimulationStatus {
+  DRAFT
+  COMPLETED
+  REVIEWED
+}
+
+enum ReformReviewStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+enum AuditSeverity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AuditStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model Tenant {
+  id     String       @id @default(cuid())
+  name   String
+  slug   String       @unique
+  status TenantStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  companies      Company[]
+  auditLogs      AuditLog[]
+  taxScenarios   TaxScenario[]   @relation("TenantTaxScenarios")
+  taxSimulations TaxSimulation[] @relation("TenantTaxSimulations")
+
+  @@index([status])
+}
+
+model User {
+  id           String     @id @default(cuid())
+  tenantId     String?
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         UserRole   @default(OPERADOR)
+  status       UserStatus @default(ACTIVE)
+
+  lastLoginAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]
+  createdScenarios TaxScenario[]   @relation("UserTaxScenarios")
+  taxSimulations   TaxSimulation[] @relation("UserTaxSimulations")
+
+  @@index([tenantId])
+  @@index([role])
+  @@index([status])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Company {
+  id       String @id @default(cuid())
+  tenantId String
+
+  cnpj                  String  @unique
+  legalName             String
+  tradeName             String?
+  stateRegistration     String?
+  municipalRegistration String?
+
+  cnae      String?
+  taxRegime TaxRegime
+  state     String?
+  city      String?
+
+  status CompanyStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  products        Product[]
+  services        Service[]
+  customers       Customer[]
+  suppliers       Supplier[]
+  fiscalDocuments FiscalDocument[]
+  audits          Audit[]
+  taxScenarios    TaxScenario[]    @relation("CompanyTaxScenarios")
+  taxSimulations  TaxSimulation[]  @relation("CompanyTaxSimulations")
+
+  @@index([tenantId])
+  @@index([taxRegime])
+  @@index([status])
+}
+
+model Product {
+  id        String @id @default(cuid())
+  companyId String
+
+  sku         String?
+  name        String
+  description String? @db.Text
+
+  ncm    String?
+  cest   String?
+  ean    String?
+  unit   String?
+  origin String?
+
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  taxClassifications ProductTaxClassification[]
+  fiscalItems        FiscalDocumentItem[]
+
+  @@index([companyId])
+  @@index([ncm])
+  @@index([active])
+}
+
+model Service {
+  id        String @id @default(cuid())
+  companyId String
+
+  code        String?
+  name        String
+  description String? @db.Text
+
+  nbs          String?
+  municipality String?
+
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  taxClassifications ServiceTaxClassification[]
+
+  @@index([companyId])
+  @@index([nbs])
+}
+
+model Customer {
+  id        String @id @default(cuid())
+  companyId String
+
+  document String
+  name     String
+
+  email String?
+  phone String?
+
+  state String?
+  city  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([document])
+}
+
+model Supplier {
+  id        String @id @default(cuid())
+  companyId String
+
+  document String
+  name     String
+
+  email String?
+  phone String?
+
+  state String?
+  city  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([document])
+}
+
+model TaxClassification {
+  id String @id @default(cuid())
+
+  cstIbsCbs  String?
+  cclassTrib String?
+  ccredPres  String?
+
+  description String? @db.Text
+
+  status ClassificationStatus @default(ACTIVE)
+
+  validFrom  DateTime?
+  validUntil DateTime?
+
+  source        String?
+  sourceVersion String?
+
+  legalBasis    String?
+  taxTypes      Json?
+  indicators    Json?
+  documentTypes Json?
+  reviewStatus  ReformReviewStatus @default(UNDER_REVIEW)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  productLinks ProductTaxClassification[]
+  serviceLinks ServiceTaxClassification[]
+  rules        TaxRule[]
+
+  @@index([cstIbsCbs])
+  @@index([cclassTrib])
+  @@index([validFrom])
+  @@index([validUntil])
+}
+
+model ServiceTaxClassification {
+  id               String @id @default(cuid())
+  serviceId        String
+  classificationId String
+
+  validFrom  DateTime
+  validUntil DateTime?
+
+  source        String?
+  sourceVersion String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  service        Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  classification TaxClassification @relation(fields: [classificationId], references: [id])
+
+  @@index([serviceId])
+  @@index([classificationId])
+  @@index([validFrom])
+  @@index([validUntil])
+}
+
+model ProductTaxClassification {
+  id               String @id @default(cuid())
+  productId        String
+  classificationId String
+
+  validFrom  DateTime
+  validUntil DateTime?
+
+  source        String?
+  sourceVersion String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product        Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  classification TaxClassification @relation(fields: [classificationId], references: [id])
+
+  @@index([productId])
+  @@index([classificationId])
+  @@index([validFrom])
+  @@index([validUntil])
+}
+
+model TaxRule {
+  id String @id @default(cuid())
+
+  code        String        @unique
+  name        String
+  description String?       @db.Text
+  legalBasis  String?
+  taxType     TaxComponent?
+
+  classificationId String?
+
+  status RuleStatus @default(DRAFT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  classification TaxClassification? @relation(fields: [classificationId], references: [id])
+
+  versions TaxRuleVersion[]
+
+  @@index([classificationId])
+  @@index([status])
+}
+
+model TaxRuleVersion {
+  id     String @id @default(cuid())
+  ruleId String
+
+  version String
+
+  validFrom  DateTime
+  validUntil DateTime?
+
+  priority Int @default(0)
+
+  conditions Json
+  actions    Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rule TaxRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId])
+  @@index([validFrom])
+  @@index([validUntil])
+}
+
+model TaxRate {
+  id String @id @default(cuid())
+
+  code String
+  name String
+
+  taxType String
+
+  rate Decimal @db.Decimal(10, 6)
+
+  validFrom  DateTime
+  validUntil DateTime?
+
+  source        String?
+  sourceVersion String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+  @@index([taxType])
+  @@index([validFrom])
+  @@index([validUntil])
+}
+
+model TaxException {
+  id String @id @default(cuid())
+
+  code String @unique
+  name String
+
+  description String? @db.Text
+
+  conditions Json
+  actions    Json
+
+  validFrom  DateTime
+  validUntil DateTime?
+
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([validFrom])
+  @@index([validUntil])
+  @@index([active])
+}
+
+model TaxScenario {
+  id String @id @default(cuid())
+
+  tenantId    String
+  companyId   String?
+  createdById String?
+
+  name          String
+  type          TaxScenarioType
+  referenceDate DateTime
+  validFrom     DateTime?
+  validUntil    DateTime?
+  assumptions   Json?
+  notes         String?         @db.Text
+  active        Boolean         @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant      Tenant          @relation("TenantTaxScenarios", fields: [tenantId], references: [id], onDelete: Cascade)
+  company     Company?        @relation("CompanyTaxScenarios", fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy   User?           @relation("UserTaxScenarios", fields: [createdById], references: [id], onDelete: SetNull)
+  simulations TaxSimulation[]
+
+  @@index([tenantId])
+  @@index([companyId])
+  @@index([type])
+  @@index([referenceDate])
+}
+
+model TaxSimulation {
+  id String @id @default(cuid())
+
+  tenantId    String
+  companyId   String
+  scenarioId  String?
+  createdById String?
+
+  name          String?
+  documentType  String
+  operationType String
+  referenceDate DateTime
+
+  subtotal     Decimal @db.Decimal(15, 2)
+  discounts    Decimal @default(0) @db.Decimal(15, 2)
+  freight      Decimal @default(0) @db.Decimal(15, 2)
+  insurance    Decimal @default(0) @db.Decimal(15, 2)
+  otherCharges Decimal @default(0) @db.Decimal(15, 2)
+  taxableBase  Decimal @db.Decimal(15, 2)
+
+  ibsRate Decimal @default(0) @db.Decimal(10, 6)
+  cbsRate Decimal @default(0) @db.Decimal(10, 6)
+  isRate  Decimal @default(0) @db.Decimal(10, 6)
+
+  ibsAmount       Decimal @default(0) @db.Decimal(15, 2)
+  cbsAmount       Decimal @default(0) @db.Decimal(15, 2)
+  isAmount        Decimal @default(0) @db.Decimal(15, 2)
+  estimatedCredit Decimal @default(0) @db.Decimal(15, 2)
+  totalTax        Decimal @default(0) @db.Decimal(15, 2)
+
+  result Json
+  status TaxSimulationStatus @default(COMPLETED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant       @relation("TenantTaxSimulations", fields: [tenantId], references: [id], onDelete: Cascade)
+  company   Company      @relation("CompanyTaxSimulations", fields: [companyId], references: [id], onDelete: Cascade)
+  scenario  TaxScenario? @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
+  createdBy User?        @relation("UserTaxSimulations", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([companyId])
+  @@index([scenarioId])
+  @@index([referenceDate])
+  @@index([status])
+}
+
+model FiscalDocument {
+  id String @id @default(cuid())
+
+  companyId String
+
+  documentType   String
+  documentNumber String?
+  series         String?
+  accessKey      String? @unique
+
+  issueDate DateTime
+
+  emitterDocument  String?
+  receiverDocument String?
+
+  totalValue Decimal @db.Decimal(15, 2)
+
+  xmlContent String? @db.LongText
+
+  status String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  items FiscalDocumentItem[]
+
+  @@index([companyId])
+  @@index([issueDate])
+  @@index([documentType])
+  @@index([status])
+}
+
+model FiscalDocumentItem {
+  id String @id @default(cuid())
+
+  fiscalDocumentId String
+  productId        String?
+
+  itemNumber  Int
+  description String
+
+  ncm        String?
+  quantity   Decimal @db.Decimal(15, 4)
+  unitPrice  Decimal @db.Decimal(15, 4)
+  totalValue Decimal @db.Decimal(15, 2)
+
+  taxData Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  fiscalDocument FiscalDocument @relation(fields: [fiscalDocumentId], references: [id], onDelete: Cascade)
+  product        Product?       @relation(fields: [productId], references: [id])
+
+  @@index([fiscalDocumentId])
+  @@index([productId])
+}
+
+model Audit {
+  id String @id @default(cuid())
+
+  companyId String
+
+  type   String
+  status AuditStatus @default(PENDING)
+
+  periodStart DateTime?
+  periodEnd   DateTime?
+
+  score Decimal? @db.Decimal(5, 2)
+
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  findings AuditFinding[]
+
+  @@index([companyId])
+  @@index([status])
+  @@index([type])
+}
+
+model AuditFinding {
+  id String @id @default(cuid())
+
+  auditId String
+
+  severity AuditSeverity
+
+  code        String
+  title       String
+  description String? @db.Text
+
+  entityType String?
+  entityId   String?
+
+  recommendation String? @db.Text
+
+  resolved Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  audit Audit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+
+  @@index([auditId])
+  @@index([severity])
+  @@index([resolved])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  tenantId String
+  userId   String?
+
+  action     String
+  entityType String?
+  entityId   String?
+
+  oldValue Json?
+  newValue Json?
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([entityType])
+  @@index([createdAt])
+}
