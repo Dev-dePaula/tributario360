@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { InvitationService } from './invitation.service';
 import { AcceptInvitationDto, CreateInvitationDto } from './dto/invitation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -30,6 +31,7 @@ export class InvitationController {
     return this.service.revoke(req.user.sub, id);
   }
 
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('accept')
   accept(@Body() dto: AcceptInvitationDto) {
     return this.service.accept(dto);
