@@ -9,13 +9,26 @@ export interface AuthUser {
   role: string;
   status: string;
   tenantId: string | null;
+  mfaEnabled?: boolean;
   tenant?: { name: string; status: string };
 }
 export interface LoginResponse { accessToken: string; refreshToken: string; user: AuthUser }
+export interface MfaChallengeResponse { mfaRequired: true; challengeToken: string }
 export interface RegisterResponse extends AuthUser { createdAt: string }
 
-export async function login(data: LoginData): Promise<LoginResponse> {
-  const result = (await api.post<LoginResponse>('/auth/login', data)).data;
+export async function login(data: LoginData): Promise<LoginResponse | MfaChallengeResponse> {
+  const result = (await api.post<LoginResponse | MfaChallengeResponse>('/auth/login', data)).data;
+  if ('mfaRequired' in result) return result;
+  localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
+  localStorage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
+  localStorage.setItem(USER_KEY, JSON.stringify(result.user));
+  return result;
+}
+
+export interface VerifyMfaData { challengeToken: string; code?: string; backupCode?: string }
+
+export async function verifyMfa(data: VerifyMfaData): Promise<LoginResponse> {
+  const result = (await api.post<LoginResponse>('/auth/mfa/verify', data)).data;
   localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, result.refreshToken);
   localStorage.setItem(USER_KEY, JSON.stringify(result.user));

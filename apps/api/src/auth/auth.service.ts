@@ -7,16 +7,20 @@ import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import { randomBytes, randomUUID } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { verify as verifyTotp } from 'otplib';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { requiredEnv } from '../common/required-env';
 import { frontendUrl } from '../common/frontend-url';
+import { decryptSecret } from '../common/mfa-crypto.util';
 import { MailService } from '../mail/mail.service';
 import { buildPasswordResetEmail } from '../mail/templates/password-reset.template';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyMfaDto } from './dto/verify-mfa.dto';
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+const MFA_CHALLENGE_TTL = '5m';
 
 export type AuthUserRecord = {
   id: string;
@@ -25,6 +29,7 @@ export type AuthUserRecord = {
   role: UserRole;
   status: string;
   tenantId: string | null;
+  mfaEnabled?: boolean;
 };
 
 @Injectable()
@@ -151,6 +156,14 @@ export class AuthService {
       throw new UnauthorizedException('Ambiente do usuário não está ativo.');
     }
 
+    if (user.mfaEnabled) {
+      const challengeToken = await this.jwtService.signAsync(
+        { sub: user.id, type: 'mfa_challenge' },
+        { secret: requiredEnv('MFA_CHALLENGE_SECRET'), expiresIn: MFA_CHALLENGE_TTL },
+      );
+      return { mfaRequired: true as const, challengeToken };
+    }
+
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
@@ -163,6 +176,68 @@ export class AuthService {
       role: user.role,
       status: user.status,
       tenantId: user.tenantId,
+      mfaEnabled: user.mfaEnabled,
+    };
+
+    return {
+      ...(await this.issueTokensForUser(authUser)),
+      user: authUser,
+    };
+  }
+
+  async verifyMfaChallenge(dto: VerifyMfaDto) {
+    const invalidChallenge = () => new UnauthorizedException('Desafio de autenticação inválido ou expirado.');
+
+    let payload: { sub?: string; type?: string };
+    try {
+      payload = await this.jwtService.verifyAsync(dto.challengeToken, {
+        secret: requiredEnv('MFA_CHALLENGE_SECRET'),
+      });
+    } catch {
+      throw invalidChallenge();
+    }
+
+    if (!payload?.sub || payload.type !== 'mfa_challenge') throw invalidChallenge();
+
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user || user.status !== 'ACTIVE' || !user.mfaEnabled || !user.mfaSecret) {
+      throw new UnauthorizedException('MFA não está disponível para este usuário.');
+    }
+
+    let verified = false;
+
+    if (dto.code) {
+      const result = await verifyTotp({ token: dto.code, secret: decryptSecret(user.mfaSecret) });
+      verified = result.valid;
+    } else if (dto.backupCode) {
+      const candidates = await this.prisma.mfaBackupCode.findMany({ where: { userId: user.id, usedAt: null } });
+      for (const candidate of candidates) {
+        if (await bcrypt.compare(dto.backupCode, candidate.codeHash)) {
+          await this.prisma.mfaBackupCode.update({ where: { id: candidate.id }, data: { usedAt: new Date() } });
+          verified = true;
+          break;
+        }
+      }
+    }
+
+    if (!verified) throw new UnauthorizedException('Código inválido.');
+    if (!user.tenantId) throw new UnauthorizedException('Usuário sem tenant associado.');
+
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { status: true } });
+    if (!tenant || tenant.status !== 'ACTIVE') {
+      throw new UnauthorizedException('Ambiente do usuário não está ativo.');
+    }
+
+    await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+
+    const authUser: AuthUserRecord = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      tenantId: user.tenantId,
+      mfaEnabled: user.mfaEnabled,
     };
 
     return {
@@ -195,6 +270,7 @@ export class AuthService {
         role: true,
         status: true,
         tenantId: true,
+        mfaEnabled: true,
       },
     });
 
@@ -298,6 +374,7 @@ export class AuthService {
         role: true,
         status: true,
         tenantId: true,
+        mfaEnabled: true,
         createdAt: true,
         lastLoginAt: true,
         tenant: { select: { name: true, status: true } },

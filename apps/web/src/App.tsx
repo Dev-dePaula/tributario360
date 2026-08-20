@@ -3,11 +3,12 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchPa
 import {
   Activity, ArrowUpRight, BarChart3, Bell, BookOpenCheck, Box, Building2, Landmark,
   ChevronDown, ClipboardCheck, FileCheck2, FileText, FolderKanban, LayoutDashboard,
-  LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShieldOff, Truck,
+  LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShieldOff, Smartphone, Truck,
   UserPlus, UserRound, Users, X, Zap,
 } from 'lucide-react';
-import { AuthUser, acceptInvite, forgotPassword, getStoredToken, getStoredUser, login, logout as logoutSession, me, register, resetPassword } from './services/auth.service';
+import { AuthUser, acceptInvite, forgotPassword, getStoredToken, getStoredUser, login, logout as logoutSession, me, register, resetPassword, verifyMfa } from './services/auth.service';
 import { AppUser, Invitation, invitationApi, userApi } from './services/user.service';
+import { mfaApi } from './services/mfa.service';
 import { TaxReformPage } from './pages/TaxReformPage';
 import {
   Audit, auditApi, Company, companyApi, Contact, customerApi, DashboardSummary, dashboardApi,
@@ -24,7 +25,7 @@ function App() {
       <Route path="/convite/aceitar" element={user ? <Navigate to="/" replace /> : <AcceptInvitePage onAuth={setUser} />} />
       <Route path="/esqueci-senha" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
       <Route path="/redefinir-senha" element={user ? <Navigate to="/" replace /> : <ResetPasswordPage />} />
-      <Route path="/*" element={user ? <AppLayout user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />} />
+      <Route path="/*" element={user ? <AppLayout user={user} onLogout={() => setUser(null)} onUserUpdate={setUser} /> : <Navigate to="/login" replace />} />
     </Routes>
   );
 }
@@ -59,6 +60,9 @@ function AuthPage({ mode, onAuth }: { mode: 'login' | 'register'; onAuth: (user:
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -71,9 +75,11 @@ function AuthPage({ mode, onAuth }: { mode: 'login' | 'register'; onAuth: (user:
       if (mode === 'register') {
         const created = await register({ name: name.trim(), email: email.trim(), password });
         const logged = await login({ email: created.email, password });
+        if ('mfaRequired' in logged) { setChallengeToken(logged.challengeToken); return; }
         onAuth(logged.user);
       } else {
         const logged = await login({ email: email.trim(), password });
+        if ('mfaRequired' in logged) { setChallengeToken(logged.challengeToken); return; }
         onAuth(logged.user);
       }
       navigate('/', { replace: true });
@@ -82,6 +88,39 @@ function AuthPage({ mode, onAuth }: { mode: 'login' | 'register'; onAuth: (user:
     } finally {
       setLoading(false);
     }
+  }
+
+  async function submitMfa(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    try {
+      setLoading(true);
+      const result = await verifyMfa({ challengeToken, ...(useBackupCode ? { backupCode: mfaCode } : { code: mfaCode }) });
+      onAuth(result.user);
+      navigate('/', { replace: true });
+    } catch (error: unknown) {
+      setMessage(readError(error, 'Código inválido.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (challengeToken) {
+    return (
+      <AuthShell>
+        <span className="eyebrow">VERIFICAÇÃO EM DUAS ETAPAS</span>
+        <h2>Confirme seu acesso</h2>
+        <p>{useBackupCode ? 'Informe um dos seus códigos de backup.' : 'Informe o código do seu aplicativo autenticador.'}</p>
+        <form onSubmit={submitMfa}>
+          <Field label={useBackupCode ? 'Código de backup' : 'Código de 6 dígitos'} value={mfaCode} onChange={setMfaCode} placeholder={useBackupCode ? 'xxxxxxxxxx' : '000000'} />
+          {message && <div className="alert error">{message}</div>}
+          <button className="primary" disabled={loading || !mfaCode}>{loading ? 'Verificando...' : 'Confirmar'}</button>
+        </form>
+        <button className="link-button" onClick={() => { setMessage(''); setMfaCode(''); setUseBackupCode(!useBackupCode); }}>
+          {useBackupCode ? 'Usar código do aplicativo' : 'Usar código de backup'}
+        </button>
+      </AuthShell>
+    );
   }
 
   return (
@@ -244,7 +283,7 @@ function ResetPasswordPage() {
   );
 }
 
-function AppLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+function AppLayout({ user, onLogout, onUserUpdate }: { user: AuthUser; onLogout: () => void; onUserUpdate: (user: AuthUser) => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -295,7 +334,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void })
           <div className="top-actions"><button className="top-icon" aria-label="Notificações"><Bell size={18} /><i /></button><div className="top-user"><div className="avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(user.role)}</small></div><ChevronDown size={15} /></div></div>
         </header>
         <div className="content"><Routes><Route path="/" element={<DashboardPage user={user} />} /><Route path="/empresas" element={<CompaniesPage />} /><Route path="/produtos" element={<ProductsPage />} /><Route path="/servicos" element={<ServicesPage />} /><Route path="/clientes" element={<ContactsPage mode="customers" />} /><Route path="/fornecedores" element={<ContactsPage mode="suppliers" />} /><Route path="/documentos" element={<DocumentsPage />} /><Route path="/auditorias" element={<AuditsPage />} /><Route path="/reforma" element={<TaxReformPage />} />
-<Route path="/usuarios" element={<UsersPage currentUser={user} />} /><Route path="/configuracoes" element={<SettingsPage user={user} />} /><Route path="*" element={<NotFound />} /></Routes></div>
+<Route path="/usuarios" element={<UsersPage currentUser={user} />} /><Route path="/configuracoes" element={<SettingsPage user={user} onUserUpdate={onUserUpdate} />} /><Route path="*" element={<NotFound />} /></Routes></div>
       </main>
     </div>
   );
@@ -486,8 +525,79 @@ function InviteForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
   </Modal>;
 }
 
-function SettingsPage({ user }: { user: AuthUser }) {
-  return <PageFrame title="Configurações" subtitle="Informações do perfil e do ambiente atual."><div className="settings-grid"><section className="panel settings-card"><div className="settings-icon"><UserRound size={20} /></div><h3>Meu perfil</h3><p>Dados do usuário autenticado e permissões atuais.</p><div className="profile-row"><div className="profile-avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><span>{user.email}</span></div></div><dl className="detail-list"><div><dt>Perfil</dt><dd>{roleLabel(user.role)}</dd></div><div><dt>Status</dt><dd><StatusBadge value={user.status} /></dd></div><div><dt>Ambiente</dt><dd>{user.tenant?.name || 'Workspace atual'}</dd></div></dl></section><section className="panel settings-card"><div className="settings-icon violet"><Settings size={20} /></div><h3>Segurança e sessão</h3><p>Boas práticas para manter o acesso protegido.</p><div className="security-list"><div><ShieldCheck size={17} /><span><b>Autenticação JWT</b><small>Sessão com access token curto e renovação automática.</small></span></div><div><BookOpenCheck size={17} /><span><b>Isolamento por ambiente</b><small>Os dados são filtrados pelo tenant autenticado.</small></span></div><div><Bell size={17} /><span><b>Notificações</b><small>Central de alertas preparada para a próxima etapa.</small></span></div></div></section></div></PageFrame>;
+function SettingsPage({ user, onUserUpdate }: { user: AuthUser; onUserUpdate: (user: AuthUser) => void }) {
+  const [showMfaSetup, setShowMfaSetup] = useState(false);
+  const [showMfaDisable, setShowMfaDisable] = useState(false);
+
+  async function refreshUser() {
+    try { onUserUpdate(await me()); } catch { /* sessão será revalidada na próxima navegação */ }
+  }
+
+  return <PageFrame title="Configurações" subtitle="Informações do perfil e do ambiente atual."><div className="settings-grid"><section className="panel settings-card"><div className="settings-icon"><UserRound size={20} /></div><h3>Meu perfil</h3><p>Dados do usuário autenticado e permissões atuais.</p><div className="profile-row"><div className="profile-avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><span>{user.email}</span></div></div><dl className="detail-list"><div><dt>Perfil</dt><dd>{roleLabel(user.role)}</dd></div><div><dt>Status</dt><dd><StatusBadge value={user.status} /></dd></div><div><dt>Ambiente</dt><dd>{user.tenant?.name || 'Workspace atual'}</dd></div></dl></section><section className="panel settings-card"><div className="settings-icon violet"><Settings size={20} /></div><h3>Segurança e sessão</h3><p>Boas práticas para manter o acesso protegido.</p><div className="security-list"><div><ShieldCheck size={17} /><span><b>Autenticação JWT</b><small>Sessão com access token curto e renovação automática.</small></span></div><div><BookOpenCheck size={17} /><span><b>Isolamento por ambiente</b><small>Os dados são filtrados pelo tenant autenticado.</small></span></div><div><Smartphone size={17} /><span><b>Autenticação em dois fatores</b><small>{user.mfaEnabled ? 'Ativa — exigida a cada login.' : 'Desativada — recomendamos ativar para maior segurança.'}</small></span></div><div><Bell size={17} /><span><b>Notificações</b><small>Central de alertas preparada para a próxima etapa.</small></span></div></div>{user.mfaEnabled ? <button className="secondary" onClick={() => setShowMfaDisable(true)}>Desativar 2FA</button> : <button className="primary small" onClick={() => setShowMfaSetup(true)}>Ativar 2FA</button>}</section></div>
+    {showMfaSetup && <MfaSetupModal onClose={() => setShowMfaSetup(false)} onEnabled={() => { setShowMfaSetup(false); void refreshUser(); }} />}
+    {showMfaDisable && <MfaDisableModal onClose={() => setShowMfaDisable(false)} onDisabled={() => { setShowMfaDisable(false); void refreshUser(); }} />}
+  </PageFrame>;
+}
+
+function MfaSetupModal({ onClose, onEnabled }: { onClose: () => void; onEnabled: () => void }) {
+  const [step, setStep] = useState<'loading' | 'scan' | 'codes'>('loading');
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
+  const [code, setCode] = useState('');
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    mfaApi.setup()
+      .then(result => { setQrCodeDataUrl(result.qrCodeDataUrl); setStep('scan'); })
+      .catch(err => setError(readError(err, 'Não foi possível iniciar a configuração.')));
+  }, []);
+
+  async function confirm(event: React.FormEvent) {
+    event.preventDefault();
+    try { setBusy(true); setError(''); const result = await mfaApi.enable(code); setBackupCodes(result.backupCodes); setStep('codes'); }
+    catch (err: unknown) { setError(readError(err, 'Código inválido.')); }
+    finally { setBusy(false); }
+  }
+
+  return <Modal title="Ativar autenticação em dois fatores" subtitle="Proteja sua conta com um segundo fator de acesso." onClose={step === 'codes' ? onEnabled : onClose}>
+    {step === 'loading' && <p>Preparando...</p>}
+    {step === 'scan' && <div className="modal-form">
+      <p>Escaneie o QR code com seu aplicativo autenticador (Google Authenticator, Authy, etc.) e informe o código gerado.</p>
+      {qrCodeDataUrl && <img src={qrCodeDataUrl} alt="QR code para configurar autenticação em dois fatores" className="mfa-qr" />}
+      <form onSubmit={confirm} className="modal-form">
+        <Field label="Código de 6 dígitos" value={code} onChange={setCode} placeholder="000000" />
+        {error && <div className="alert error">{error}</div>}
+        <button className="primary" disabled={busy || code.length < 6}>{busy ? 'Confirmando...' : 'Confirmar e ativar'}</button>
+      </form>
+    </div>}
+    {step === 'codes' && <div className="modal-form">
+      <div className="alert success">2FA ativado com sucesso. Guarde estes códigos de backup — cada um pode ser usado uma única vez caso você perca acesso ao aplicativo autenticador.</div>
+      <div className="backup-codes">{backupCodes.map(item => <code key={item}>{item}</code>)}</div>
+      <button className="primary" onClick={onEnabled}>Concluído</button>
+    </div>}
+  </Modal>;
+}
+
+function MfaDisableModal({ onClose, onDisabled }: { onClose: () => void; onDisabled: () => void }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    try { setBusy(true); setError(''); await mfaApi.disable(password); onDisabled(); }
+    catch (err: unknown) { setError(readError(err, 'Não foi possível desativar o 2FA.')); }
+    finally { setBusy(false); }
+  }
+
+  return <Modal title="Desativar autenticação em dois fatores" subtitle="Confirme sua senha para desativar o 2FA." onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      <Field label="Senha atual" value={password} onChange={setPassword} type="password" placeholder="Sua senha" />
+      {error && <div className="alert error">{error}</div>}
+      <button className="primary" disabled={busy || !password}>{busy ? 'Desativando...' : 'Desativar 2FA'}</button>
+    </form>
+  </Modal>;
 }
 
 function CompanyForm({ company, onClose, onSaved }: { company: Company | null; onClose: () => void; onSaved: () => void }) {

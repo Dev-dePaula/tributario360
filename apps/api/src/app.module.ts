@@ -8,6 +8,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { ReformModule } from './reform/reform.module';
 import { MailModule } from './mail/mail.module';
 import { InvitationModule } from './invitation/invitation.module';
+import { MfaModule } from './mfa/mfa.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { InvitationModule } from './invitation/invitation.module';
     ReformModule,
     MailModule,
     InvitationModule,
+    MfaModule,
   ],
 })
 export class AppModule {}
