@@ -18,6 +18,8 @@ export interface TaxRule { id: string; code: string; name: string; description?:
 export interface TaxScenario { id: string; name: string; type: string; referenceDate: string; validFrom?: string | null; validUntil?: string | null; notes?: string | null; active: boolean; company?: Company | null; }
 export interface TaxSimulation { id: string; name?: string | null; companyId: string; documentType: string; operationType: string; referenceDate: string; subtotal: string; taxableBase: string; ibsRate: string; cbsRate: string; isRate: string; ibsAmount: string; cbsAmount: string; isAmount: string; estimatedCredit: string; totalTax: string; result?: { disclaimer?: string; memory?: string[]; outputs?: { taxableBase: number; ibsAmount: number; cbsAmount: number; isAmount: number; totalTax: number; estimatedCredit: number; netEstimatedTax: number } } | null; company?: Company; scenario?: TaxScenario | null; createdAt: string; }
 export interface ReformReadiness extends ReformSummary { checks: Array<{ key: string; label: string; status: string; detail: string }>; }
+export interface TaxRate { id: string; code: string; name: string; taxType: string; rate: string; validFrom: string; validUntil?: string | null; source?: string | null; sourceVersion?: string | null; }
+export interface ImportResult { imported: number; totalRows: number; errors: Array<{ row: number; message: string }>; }
 
 export const companyApi = {
   list: () => api.get<Company[]>('/companies').then(r => r.data),
@@ -85,6 +87,18 @@ export const reformApi = {
   assignServiceClassification: (serviceId: string, data: Record<string, unknown>) => api.post(`/tax-reform/services/${serviceId}/classifications`, data).then(r => r.data),
   rules: () => api.get<TaxRule[]>('/tax-reform/rules').then(r => r.data),
   createRule: (data: Record<string, unknown>) => api.post<TaxRule>('/tax-reform/rules', data).then(r => r.data),
+  rates: () => api.get<TaxRate[]>('/tax-reform/rates').then(r => r.data),
+  createRate: (data: Record<string, unknown>) => api.post<TaxRate>('/tax-reform/rates', data).then(r => r.data),
+  importClassifications: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<ImportResult>('/tax-reform/classifications/import', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
+  },
+  importRates: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<ImportResult>('/tax-reform/rates/import', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
+  },
   scenarios: () => api.get<TaxScenario[]>('/tax-reform/scenarios').then(r => r.data),
   createScenario: (data: Record<string, unknown>) => api.post<TaxScenario>('/tax-reform/scenarios', data).then(r => r.data),
   simulations: () => api.get<TaxSimulation[]>('/tax-reform/simulations').then(r => r.data),

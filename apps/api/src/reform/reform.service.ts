@@ -6,6 +6,7 @@ import {
   CreateClassificationDto,
   CreateScenarioDto,
   CreateSimulationDto,
+  CreateTaxRateDto,
   CreateTaxRuleDto,
 } from './dto/reform.dto';
 
@@ -152,6 +153,63 @@ export class ReformService {
     const serviceExists = await this.prisma.service.findFirst({ where: { id: serviceId, company: { tenantId } } });
     if (!serviceExists) throw new NotFoundException('Serviço não encontrado no ambiente atual.');
     return this.prisma.serviceTaxClassification.create({ data: { serviceId, classificationId: dto.classificationId, validFrom: new Date(dto.validFrom), validUntil: dto.validUntil ? new Date(dto.validUntil) : null, source: dto.source, sourceVersion: dto.sourceVersion }, include: { classification: true } });
+  }
+
+  async importClassifications(userId: string, rows: CreateClassificationDto[]) {
+    await this.userTenant(userId);
+    if (rows.length === 0) return { imported: 0 };
+    await this.prisma.taxClassification.createMany({
+      data: rows.map((dto) => ({
+        cstIbsCbs: dto.cstIbsCbs,
+        cclassTrib: dto.cclassTrib,
+        ccredPres: dto.ccredPres,
+        description: dto.description,
+        legalBasis: dto.legalBasis,
+        validFrom: dto.validFrom ? new Date(dto.validFrom) : null,
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+        source: dto.source,
+        sourceVersion: dto.sourceVersion,
+      })),
+    });
+    return { imported: rows.length };
+  }
+
+  async listRates() {
+    return this.prisma.taxRate.findMany({ orderBy: [{ taxType: 'asc' }, { code: 'asc' }] });
+  }
+
+  async createRate(userId: string, dto: CreateTaxRateDto) {
+    await this.userTenant(userId);
+    return this.prisma.taxRate.create({
+      data: {
+        code: dto.code,
+        name: dto.name,
+        taxType: dto.taxType,
+        rate: dto.rate,
+        validFrom: new Date(dto.validFrom),
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+        source: dto.source,
+        sourceVersion: dto.sourceVersion,
+      },
+    });
+  }
+
+  async importRates(userId: string, rows: CreateTaxRateDto[]) {
+    await this.userTenant(userId);
+    if (rows.length === 0) return { imported: 0 };
+    await this.prisma.taxRate.createMany({
+      data: rows.map((dto) => ({
+        code: dto.code,
+        name: dto.name,
+        taxType: dto.taxType,
+        rate: dto.rate,
+        validFrom: new Date(dto.validFrom),
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
+        source: dto.source,
+        sourceVersion: dto.sourceVersion,
+      })),
+    });
+    return { imported: rows.length };
   }
 
   async listRules() {

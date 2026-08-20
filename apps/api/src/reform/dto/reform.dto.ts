@@ -81,6 +81,17 @@ export class CreateSimulationDto {
   @IsOptional() @IsObject() context?: Record<string, unknown>;
 }
 
+export class CreateTaxRateDto {
+  @IsString() @IsNotEmpty() @MaxLength(60) code!: string;
+  @IsString() @IsNotEmpty() name!: string;
+  @IsString() @IsNotEmpty() taxType!: string;
+  @IsNumberString() rate!: string;
+  @IsDateString() validFrom!: string;
+  @IsOptional() @IsDateString() validUntil?: string;
+  @IsOptional() @IsString() source?: string;
+  @IsOptional() @IsString() sourceVersion?: string;
+}
+
 export class AssignClassificationDto {
   @IsString() @IsNotEmpty() classificationId!: string;
   @IsDateString() validFrom!: string;

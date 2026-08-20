@@ -10,20 +10,24 @@ import {
   Gauge,
   Landmark,
   Layers3,
+  Percent,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
 import {
   Company,
+  ImportResult,
   ReformClassification,
   ReformReadiness,
   ReformSummary,
+  TaxRate,
   TaxRule,
   TaxScenario,
   TaxSimulation,
@@ -33,8 +37,21 @@ import {
   serviceApi,
 } from '../services/data.service';
 
-type Tab = 'overview' | 'classifications' | 'rules' | 'scenarios' | 'simulator' | 'readiness';
-type Modal = 'classification' | 'rule' | 'scenario' | null;
+type Tab = 'overview' | 'classifications' | 'rules' | 'rates' | 'scenarios' | 'simulator' | 'readiness';
+type Modal = 'classification' | 'rule' | 'rate' | 'scenario' | 'import-classification' | 'import-rate' | null;
+
+const CLASSIFICATION_TEMPLATE_CSV = 'cstIbsCbs,cclassTrib,ccredPres,description,legalBasis,source,sourceVersion,validFrom,validUntil\nSUBSTITUA_PELO_CODIGO_OFICIAL,SUBSTITUA_PELO_CODIGO_OFICIAL,,"Substitua por uma descrição real da classificação",,,,2026-01-01,\n';
+const RATE_TEMPLATE_CSV = 'code,name,taxType,rate,validFrom,validUntil,source,sourceVersion\nSUBSTITUA_PELO_CODIGO_OFICIAL,Substitua pelo nome oficial,IBS,0.00,2026-01-01,,,\n';
+
+function downloadTextFile(content: string, filename: string) {
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (value: unknown) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -47,6 +64,7 @@ export function TaxReformPage() {
   const [readiness, setReadiness] = useState<ReformReadiness | null>(null);
   const [classifications, setClassifications] = useState<ReformClassification[]>([]);
   const [rules, setRules] = useState<TaxRule[]>([]);
+  const [rates, setRates] = useState<TaxRate[]>([]);
   const [scenarios, setScenarios] = useState<TaxScenario[]>([]);
   const [simulations, setSimulations] = useState<TaxSimulation[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -63,13 +81,14 @@ export function TaxReformPage() {
     try {
       setLoading(true);
       setError('');
-      const [summaryData, readinessData, classificationData, ruleData, scenarioData, simulationData, companyData, productData, serviceData] = await Promise.all([
-        reformApi.summary(), reformApi.readiness(), reformApi.classifications(), reformApi.rules(), reformApi.scenarios(), reformApi.simulations(), companyApi.list(), productApi.list(), serviceApi.list(),
+      const [summaryData, readinessData, classificationData, ruleData, rateData, scenarioData, simulationData, companyData, productData, serviceData] = await Promise.all([
+        reformApi.summary(), reformApi.readiness(), reformApi.classifications(), reformApi.rules(), reformApi.rates(), reformApi.scenarios(), reformApi.simulations(), companyApi.list(), productApi.list(), serviceApi.list(),
       ]);
       setSummary(summaryData);
       setReadiness(readinessData);
       setClassifications(classificationData);
       setRules(ruleData);
+      setRates(rateData);
       setScenarios(scenarioData);
       setSimulations(simulationData);
       setCompanies(companyData);
@@ -89,6 +108,7 @@ export function TaxReformPage() {
     { key: 'overview', label: 'Visão geral', icon: Gauge },
     { key: 'classifications', label: 'Classificações', icon: Layers3 },
     { key: 'rules', label: 'Regras versionadas', icon: BookOpenCheck },
+    { key: 'rates', label: 'Alíquotas', icon: Percent },
     { key: 'scenarios', label: 'Cenários', icon: Landmark },
     { key: 'simulator', label: 'Simulador', icon: Calculator },
     { key: 'readiness', label: 'Prontidão', icon: ShieldCheck },
@@ -109,6 +129,12 @@ export function TaxReformPage() {
     try { setSaving(true); await reformApi.createRule(data); setModal(null); setNotice('Regra versionada criada em modo de revisão.'); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível salvar a regra.')); } finally { setSaving(false); }
   }
 
+  async function saveRate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try { setSaving(true); await reformApi.createRate(data); setModal(null); setNotice('Alíquota cadastrada com sucesso.'); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível salvar a alíquota.')); } finally { setSaving(false); }
+  }
+
   async function saveScenario(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
@@ -126,14 +152,18 @@ export function TaxReformPage() {
     <nav className="reform-tabs">{tabs.map(item => { const Icon = item.icon; return <button key={item.key} className={tab === item.key ? 'reform-tab active' : 'reform-tab'} onClick={() => setTab(item.key)}><Icon size={15} />{item.label}</button>; })}</nav>
     {loading ? <section className="panel"><div className="loading-rows"><span /><span /><span /></div></section> : <>
       {tab === 'overview' && <Overview summary={summary} simulations={simulations} classifications={classifications} setTab={setTab} />}
-      {tab === 'classifications' && <ClassificationsTab classifications={filteredClassifications} products={products} services={services} query={query} setQuery={setQuery} onCreate={() => setModal('classification')} />}
+      {tab === 'classifications' && <ClassificationsTab classifications={filteredClassifications} products={products} services={services} query={query} setQuery={setQuery} onCreate={() => setModal('classification')} onImport={() => setModal('import-classification')} />}
       {tab === 'rules' && <RulesTab rules={rules} onCreate={() => setModal('rule')} />}
+      {tab === 'rates' && <RatesTab rates={rates} onCreate={() => setModal('rate')} onImport={() => setModal('import-rate')} />}
       {tab === 'scenarios' && <ScenariosTab scenarios={scenarios} onCreate={() => setModal('scenario')} />}
       {tab === 'simulator' && <SimulatorTab companies={companies} scenarios={scenarios} simulations={simulations} selected={selectedSimulation} setSelected={setSelectedSimulation} onSaved={() => { setNotice('Simulação concluída e armazenada no histórico.'); void load(); }} />}
       {tab === 'readiness' && <ReadinessTab readiness={readiness} />}
     </>}
     {modal === 'classification' && <Modal title="Nova classificação tributária" description="Registre códigos, vigência e fonte para revisão interna." onClose={() => setModal(null)}><form className="modal-form" onSubmit={saveClassification}><div className="form-grid two"><ReformField label="CST IBS/CBS" name="cstIbsCbs" placeholder="Ex.: 000" /><ReformField label="cClassTrib" name="cclassTrib" placeholder="Código oficial" /><ReformField label="cCredPres" name="ccredPres" placeholder="Opcional" /><ReformField label="Vigência inicial" name="validFrom" type="date" defaultValue={today()} /></div><ReformField label="Descrição" name="description" placeholder="Descrição da classificação" required /><ReformField label="Base legal / referência" name="legalBasis" placeholder="Lei, nota técnica ou ato normativo" /><div className="form-grid two"><ReformField label="Fonte" name="source" placeholder="Portal oficial" /><ReformField label="Versão da fonte" name="sourceVersion" placeholder="Versão/data" /></div><div className="form-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar classificação'}</button></div></form></Modal>}
     {modal === 'rule' && <Modal title="Nova regra versionada" description="A regra é criada em rascunho/revisão e mantém condições e ações em JSON." onClose={() => setModal(null)}><form className="modal-form" onSubmit={saveRule}><div className="form-grid two"><ReformField label="Código" name="code" placeholder="RTC-IBS-001" required /><ReformField label="Versão" name="version" placeholder="1.0" required /><ReformField label="Tipo de tributo" name="taxType" as="select" options={['IBS', 'CBS', 'IS', 'ICMS', 'ISS', 'IPI', 'PIS', 'COFINS']} /><ReformField label="Vigência inicial" name="validFrom" type="date" defaultValue={today()} /></div><ReformField label="Nome" name="name" placeholder="Nome da regra" required /><ReformField label="Base legal" name="legalBasis" placeholder="Referência normativa" /><ReformField label="Condições (JSON)" name="conditions" as="textarea" defaultValue={'{}'} required /><ReformField label="Ações (JSON)" name="actions" as="textarea" defaultValue={'{}'} required /><div className="form-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar regra'}</button></div></form></Modal>}
+    {modal === 'rate' && <Modal title="Nova alíquota" description="Registre a alíquota oficial com vigência e fonte." onClose={() => setModal(null)}><form className="modal-form" onSubmit={saveRate}><div className="form-grid two"><ReformField label="Código" name="code" placeholder="Ex.: IBS-PADRAO" required /><ReformField label="Tipo de tributo" name="taxType" as="select" options={['IBS', 'CBS', 'IS', 'ICMS', 'ISS', 'IPI', 'PIS', 'COFINS']} required /></div><ReformField label="Nome" name="name" placeholder="Nome da alíquota" required /><div className="form-grid two"><ReformField label="Alíquota (%)" name="rate" type="number" step="0.000001" placeholder="0.00" required /><ReformField label="Vigência inicial" name="validFrom" type="date" defaultValue={today()} required /></div><div className="form-grid two"><ReformField label="Fonte" name="source" placeholder="Portal oficial" /><ReformField label="Versão da fonte" name="sourceVersion" placeholder="Versão/data" /></div><div className="form-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar alíquota'}</button></div></form></Modal>}
+    {modal === 'import-classification' && <ImportModal kind="classification" onClose={() => setModal(null)} onDone={() => { setModal(null); setNotice('Classificações importadas com sucesso.'); void load(); }} />}
+    {modal === 'import-rate' && <ImportModal kind="rate" onClose={() => setModal(null)} onDone={() => { setModal(null); setNotice('Alíquotas importadas com sucesso.'); void load(); }} />}
     {modal === 'scenario' && <Modal title="Novo cenário de transição" description="Use cenários para comparar hipóteses sem alterar documentos oficiais." onClose={() => setModal(null)}><form className="modal-form" onSubmit={saveScenario}><ReformField label="Nome" name="name" placeholder="Ex.: Operação padrão 2027" required /><div className="form-grid two"><ReformField label="Tipo" name="type" as="select" options={['CURRENT', 'TRANSITION', 'REFORM', 'CUSTOM']} /><ReformField label="Data de referência" name="referenceDate" type="date" defaultValue={today()} /></div><ReformField label="Empresa (opcional)" name="companyId" as="select" options={companies.map(company => ({ value: company.id, label: company.tradeName || company.legalName }))} emptyLabel="Todas as empresas" /><ReformField label="Observações" name="notes" as="textarea" placeholder="Premissas e limitações do cenário" /><div className="form-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancelar</button><button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar cenário'}</button></div></form></Modal>}
   </div>;
 }
@@ -151,12 +181,55 @@ function Overview({ summary, simulations, classifications, setTab }: { summary: 
   </>;
 }
 
-function ClassificationsTab({ classifications, products, services, query, setQuery, onCreate }: { classifications: ReformClassification[]; products: Array<{ id: string; name: string; ncm?: string | null }>; services: Array<{ id: string; name: string; nbs?: string | null }>; query: string; setQuery: (value: string) => void; onCreate: () => void }) {
-  return <section className="panel"><PanelHeader title="Classificações tributárias" subtitle="CST IBS/CBS, cClassTrib, cCredPres e metadados de fonte." action={<button className="primary small" onClick={onCreate}><Plus size={15} /> Nova classificação</button>} /><div className="reform-info"><BookOpenCheck size={16} /><span>Os códigos abaixo são armazenados com vigência e fonte. O sistema não presume que um código seja aplicável sem revisão.</span></div><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por CST, cClassTrib ou descrição" /></div><span className="result-count">{classifications.length} registro(s)</span></div>{classifications.length === 0 ? <Empty icon={Layers3} title="Nenhuma classificação cadastrada" description="Comece registrando a classificação e a referência normativa usada." action={<button className="primary small" onClick={onCreate}>Cadastrar classificação</button>} /> : <div className="table-wrap"><table><thead><tr><th>CST IBS/CBS</th><th>cClassTrib</th><th>Descrição</th><th>Vigência</th><th>Revisão</th><th>Regras</th></tr></thead><tbody>{classifications.map(item => <tr key={item.id}><td><b>{item.cstIbsCbs || '—'}</b><small>{item.ccredPres ? `cCredPres ${item.ccredPres}` : 'Sem cCredPres'}</small></td><td><b>{item.cclassTrib || 'Não informado'}</b><small>{item.source || 'Fonte não registrada'}</small></td><td>{item.description || '—'}<small>{item.legalBasis || 'Base legal pendente'}</small></td><td>{dateLabel(item.validFrom)}<small>{item.validUntil ? `até ${dateLabel(item.validUntil)}` : 'sem término'}</small></td><td><span className={`status ${item.reviewStatus === 'APPROVED' ? 'completed' : 'pending'}`}>{reviewLabel(item.reviewStatus)}</span></td><td>{item.rules?.length || 0}</td></tr>)}</tbody></table></div>}{(products.length + services.length) === 0 && <div className="alert error reform-footer-alert">Cadastre produtos ou serviços antes de vincular classificações ao catálogo.</div>}</section>;
+function ClassificationsTab({ classifications, products, services, query, setQuery, onCreate, onImport }: { classifications: ReformClassification[]; products: Array<{ id: string; name: string; ncm?: string | null }>; services: Array<{ id: string; name: string; nbs?: string | null }>; query: string; setQuery: (value: string) => void; onCreate: () => void; onImport: () => void }) {
+  return <section className="panel"><PanelHeader title="Classificações tributárias" subtitle="CST IBS/CBS, cClassTrib, cCredPres e metadados de fonte." action={<><button className="secondary" onClick={onImport}><Upload size={15} /> Importar em massa</button><button className="primary small" onClick={onCreate}><Plus size={15} /> Nova classificação</button></>} /><div className="reform-info"><BookOpenCheck size={16} /><span>Os códigos abaixo são armazenados com vigência e fonte. O sistema não presume que um código seja aplicável sem revisão.</span></div><div className="list-toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por CST, cClassTrib ou descrição" /></div><span className="result-count">{classifications.length} registro(s)</span></div>{classifications.length === 0 ? <Empty icon={Layers3} title="Nenhuma classificação cadastrada" description="Comece registrando a classificação e a referência normativa usada." action={<button className="primary small" onClick={onCreate}>Cadastrar classificação</button>} /> : <div className="table-wrap"><table><thead><tr><th>CST IBS/CBS</th><th>cClassTrib</th><th>Descrição</th><th>Vigência</th><th>Revisão</th><th>Regras</th></tr></thead><tbody>{classifications.map(item => <tr key={item.id}><td><b>{item.cstIbsCbs || '—'}</b><small>{item.ccredPres ? `cCredPres ${item.ccredPres}` : 'Sem cCredPres'}</small></td><td><b>{item.cclassTrib || 'Não informado'}</b><small>{item.source || 'Fonte não registrada'}</small></td><td>{item.description || '—'}<small>{item.legalBasis || 'Base legal pendente'}</small></td><td>{dateLabel(item.validFrom)}<small>{item.validUntil ? `até ${dateLabel(item.validUntil)}` : 'sem término'}</small></td><td><span className={`status ${item.reviewStatus === 'APPROVED' ? 'completed' : 'pending'}`}>{reviewLabel(item.reviewStatus)}</span></td><td>{item.rules?.length || 0}</td></tr>)}</tbody></table></div>}{(products.length + services.length) === 0 && <div className="alert error reform-footer-alert">Cadastre produtos ou serviços antes de vincular classificações ao catálogo.</div>}</section>;
 }
 
 function RulesTab({ rules, onCreate }: { rules: TaxRule[]; onCreate: () => void }) {
   return <section className="panel"><PanelHeader title="Regras versionadas" subtitle="Condições, ações, vigência e base legal ficam preservadas por versão." action={<button className="primary small" onClick={onCreate}><Plus size={15} /> Nova regra</button>} />{rules.length === 0 ? <Empty icon={BookOpenCheck} title="Nenhuma regra cadastrada" description="Cadastre uma regra em modo de revisão para iniciar a governança fiscal." action={<button className="primary small" onClick={onCreate}>Cadastrar regra</button>} /> : <div className="table-wrap"><table><thead><tr><th>Regra</th><th>Componente</th><th>Status</th><th>Versão atual</th><th>Vigência</th><th>Base legal</th></tr></thead><tbody>{rules.map(item => { const version = item.versions?.[0]; return <tr key={item.id}><td><b>{item.code}</b><small>{item.name}</small></td><td>{item.taxType || '—'}</td><td><span className={`status ${item.status === 'ACTIVE' ? 'completed' : 'pending'}`}>{item.status}</span></td><td>{version?.version || '—'}</td><td>{dateLabel(version?.validFrom)}<small>{version?.validUntil ? `até ${dateLabel(version.validUntil)}` : 'vigente até revisão'}</small></td><td>{item.legalBasis || 'Pendente'}</td></tr>; })}</tbody></table></div>}</section>;
+}
+
+function RatesTab({ rates, onCreate, onImport }: { rates: TaxRate[]; onCreate: () => void; onImport: () => void }) {
+  return <section className="panel"><PanelHeader title="Alíquotas" subtitle="Alíquotas oficiais de IBS, CBS, IS e demais tributos, com vigência e fonte." action={<><button className="secondary" onClick={onImport}><Upload size={15} /> Importar em massa</button><button className="primary small" onClick={onCreate}><Plus size={15} /> Nova alíquota</button></>} />{rates.length === 0 ? <Empty icon={Percent} title="Nenhuma alíquota cadastrada" description="Cadastre ou importe as alíquotas oficiais para uso no simulador." action={<button className="primary small" onClick={onCreate}>Cadastrar alíquota</button>} /> : <div className="table-wrap"><table><thead><tr><th>Código</th><th>Nome</th><th>Tributo</th><th>Alíquota</th><th>Vigência</th></tr></thead><tbody>{rates.map(item => <tr key={item.id}><td><b>{item.code}</b><small>{item.source || 'Fonte não registrada'}</small></td><td>{item.name}</td><td>{item.taxType}</td><td>{Number(item.rate).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}%</td><td>{dateLabel(item.validFrom)}<small>{item.validUntil ? `até ${dateLabel(item.validUntil)}` : 'sem término'}</small></td></tr>)}</tbody></table></div>}</section>;
+}
+
+function ImportModal({ kind, onClose, onDone }: { kind: 'classification' | 'rate'; onClose: () => void; onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const title = kind === 'classification' ? 'Importar classificações' : 'Importar alíquotas';
+  const templateName = kind === 'classification' ? 'modelo-classificacoes.csv' : 'modelo-aliquotas.csv';
+  const templateContent = kind === 'classification' ? CLASSIFICATION_TEMPLATE_CSV : RATE_TEMPLATE_CSV;
+
+  async function submit() {
+    if (!file) return;
+    try {
+      setBusy(true);
+      setError('');
+      const response = kind === 'classification' ? await reformApi.importClassifications(file) : await reformApi.importRates(file);
+      setResult(response);
+      if (response.errors.length === 0) onDone();
+    } catch (err: unknown) {
+      setError(readError(err, 'Não foi possível importar o arquivo.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal title={title} description="Envie um arquivo CSV ou JSON com vários registros de uma vez. Nenhum código oficial vem pré-cadastrado — baixe o modelo e preencha com a fonte oficial vigente." onClose={onClose}>
+    <div className="modal-form">
+      <button type="button" className="secondary full-width" onClick={() => downloadTextFile(templateContent, templateName)}><FileText size={15} /> Baixar modelo CSV</button>
+      <label className="field"><span>Arquivo (.csv ou .json)</span><input type="file" accept=".csv,.json" onChange={event => { setFile(event.target.files?.[0] || null); setResult(null); setError(''); }} /></label>
+      {error && <div className="alert error">{error}</div>}
+      {result && <div className={result.errors.length > 0 ? 'alert error' : 'alert success'}>
+        <p>{result.imported} de {result.totalRows} registro(s) importado(s).</p>
+        {result.errors.length > 0 && <ul>{result.errors.map(item => <li key={item.row}>Registro {item.row}: {item.message}</li>)}</ul>}
+      </div>}
+      <div className="form-actions"><button type="button" className="secondary" onClick={onClose}>Fechar</button><button type="button" className="primary" disabled={!file || busy} onClick={() => void submit()}>{busy ? 'Importando...' : 'Importar'}</button></div>
+    </div>
+  </Modal>;
 }
 
 function ScenariosTab({ scenarios, onCreate }: { scenarios: TaxScenario[]; onCreate: () => void }) {
