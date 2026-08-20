@@ -13,7 +13,13 @@ O Tributário360 é uma base full-stack para centralizar empresas, produtos, ser
 
 ## Módulos disponíveis
 
-O frontend possui telas de visão geral, empresas, produtos, serviços, clientes, fornecedores, documentos fiscais, auditorias, usuários, configurações e **Reforma Tributária**. Os cadastros têm busca, estados de carregamento/vazio/erro, formulários e feedback visual. O backend oferece endpoints para dashboard, CRUD de empresas, produtos, serviços, clientes e fornecedores, registro de documentos fiscais, abertura de auditorias, consulta de usuários, autenticação e governança fiscal.
+O frontend possui telas de visão geral, empresas, produtos, serviços, clientes, fornecedores, documentos fiscais, auditorias, usuários, configurações e **Reforma Tributária**. Os cadastros têm busca, estados de carregamento/vazio/erro, edição completa, formulários e feedback visual. O backend oferece endpoints para dashboard, CRUD completo de empresas, produtos, serviços, clientes e fornecedores, registro e atualização de documentos fiscais, abertura e acompanhamento de auditorias (com achados), gestão de usuários e convites de equipe, autenticação e governança fiscal.
+
+### Equipe e conta
+
+Um mesmo ambiente (tenant) agora suporta múltiplos usuários: administradores convidam colegas por e-mail em **Usuários**, definindo o perfil de acesso; o convidado recebe um link para definir nome e senha e entra automaticamente no mesmo ambiente. Administradores também podem trocar o perfil ou ativar/desativar usuários existentes, com uma trava que impede remover o último administrador ativo do tenant.
+
+A conta oferece recuperação de senha por e-mail (`/esqueci-senha`, `/redefinir-senha`) e autenticação em dois fatores por aplicativo autenticador (TOTP), configurável em **Configurações**, com códigos de backup de uso único.
 
 ### Módulo de Reforma Tributária
 
@@ -25,7 +31,9 @@ As entidades do módulo são segregadas por tenant e incluem migração incremen
 
 ## Segurança aplicada
 
-O cadastro público não aceita mais `role` do cliente. A conta inicial é criada como `ADMIN_TENANT`, em uma transação que cria o tenant e o usuário. O login usa access token de curta duração e refresh token rotativo armazenado apenas em hash. O logout revoga os refresh tokens ativos. A estratégia JWT revalida usuário e tenant no banco em cada requisição protegida, e a API usa DTOs com whitelist, transformação e rejeição de campos não permitidos.
+O cadastro público não aceita mais `role` do cliente. A conta inicial é criada como `ADMIN_TENANT`, em uma transação que cria o tenant e o usuário. O login usa access token de curta duração e refresh token rotativo armazenado apenas em hash. O logout revoga os refresh tokens ativos, assim como a redefinição de senha. A estratégia JWT revalida usuário e tenant no banco em cada requisição protegida, e a API usa DTOs com whitelist, transformação e rejeição de campos não permitidos.
+
+Convites e redefinição de senha usam tokens de uso único (hash bcrypt, nunca armazenados em texto puro) com expiração curta (7 dias e 1 hora, respectivamente). A autenticação em dois fatores usa segredo TOTP cifrado (AES-256-GCM) e um challenge token de 5 minutos assinado com segredo dedicado, isolado do access token. Rotas sensíveis (login, recuperação de senha, verificação de MFA, aceite de convite) têm rate limiting dedicado; a API inteira tem um limite padrão via `@nestjs/throttler`.
 
 O pacote de entrega não deve conter `node_modules`, `dist` ou arquivos `.env` reais. Os exemplos de ambiente usam placeholders e devem ser copiados para `.env` localmente com segredos fortes e diferentes.
 
@@ -96,8 +104,8 @@ npm run build:web
 
 ## Variáveis de ambiente
 
-O backend exige `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` e aceita `PORT`, `NODE_ENV` e `CORS_ORIGIN`. O frontend usa `VITE_API_URL`. Nunca commite `.env`, tokens, senhas ou certificados.
+O backend exige `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` e `MFA_ENCRYPTION_KEY` (32 bytes em base64, gere com `openssl rand -base64 32`), e aceita `PORT`, `NODE_ENV`, `CORS_ORIGIN` e `FRONTEND_URL` (usada para montar links de convite/redefinição de senha). `MFA_CHALLENGE_SECRET` é obrigatório para o fluxo de login com dois fatores. O envio de e-mails (convites e redefinição de senha) usa `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` e `SMTP_SECURE`; se não configurado fora de produção, os e-mails são apenas registrados no console. Um `.env.example` está disponível em `apps/api` e `apps/web` com todas as variáveis. O frontend usa `VITE_API_URL`. Nunca commite `.env`, tokens, senhas ou certificados.
 
 ## Próximas etapas recomendadas
 
-Para transformar a preparação em uma operação tributária de produção, a sequência recomendada é homologar as classificações e regras com especialistas, importar e revisar periodicamente as tabelas oficiais, implementar cálculo por regra com cobertura de exceções, integrar provedores oficiais de documentos, adicionar armazenamento de XML, filas para processamento, convites/recuperação de senha, MFA, trilha de auditoria completa, testes automatizados de autorização por tenant e homologação dos leiautes de cada documento.
+Para transformar a preparação em uma operação tributária de produção, a sequência recomendada é homologar as classificações e regras com especialistas, importar e revisar periodicamente as tabelas oficiais, implementar cálculo por regra com cobertura de exceções, integrar provedores oficiais de documentos, adicionar armazenamento de XML, filas para processamento, trilha de auditoria completa (a tabela `AuditLog` já existe no schema, mas ainda não é populada por nenhum fluxo), testes automatizados de autorização por tenant, cobrança/planos para operação como SaaS multi-cliente e homologação dos leiautes de cada documento.

@@ -1,7 +1,7 @@
 {
   "name": "tributario360-platform",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Plataforma profissional de gestão tributária",
   "workspaces": [
     "apps/*"
