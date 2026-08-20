@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowUpRight, BarChart3, Bell, BookOpenCheck, Box, Building2, Landmark,
@@ -288,6 +288,16 @@ function AppLayout({ user, onLogout, onUserUpdate }: { user: AuthUser; onLogout:
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) setUserMenuOpen(false);
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const navItems = [
     { to: '/', label: 'Visão geral', icon: LayoutDashboard, end: true },
@@ -331,7 +341,23 @@ function AppLayout({ user, onLogout, onUserUpdate }: { user: AuthUser; onLogout:
         <header className="topbar">
           <button className="icon-btn mobile-only" onClick={() => setMenuOpen(true)} aria-label="Abrir menu"><Menu size={20} /></button>
           <div className="top-heading"><span className="eyebrow">WORKSPACE / {current?.label?.toUpperCase() || 'PLATAFORMA'}</span><h2>{current?.label || 'Visão geral'}</h2></div>
-          <div className="top-actions"><button className="top-icon" aria-label="Notificações"><Bell size={18} /><i /></button><div className="top-user"><div className="avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(user.role)}</small></div><ChevronDown size={15} /></div></div>
+          <div className="top-actions">
+            <button className="top-icon" aria-label="Notificações"><Bell size={18} /><i /></button>
+            <div className="top-user-wrap" ref={userMenuRef}>
+              <button className="top-user" onClick={() => setUserMenuOpen(open => !open)} aria-haspopup="menu" aria-expanded={userMenuOpen}>
+                <div className="avatar">{user.name.charAt(0).toUpperCase()}</div>
+                <div><b>{user.name}</b><small>{roleLabel(user.role)}</small></div>
+                <ChevronDown size={15} />
+              </button>
+              {userMenuOpen && (
+                <div className="user-menu" role="menu">
+                  <div className="user-menu-head"><b>{user.name}</b><small>{user.email}</small></div>
+                  <button className="user-menu-item" role="menuitem" onClick={() => { setUserMenuOpen(false); navigate('/configuracoes'); }}><Settings size={15} /> Configurações</button>
+                  <button className="user-menu-item danger" role="menuitem" onClick={handleLogout} disabled={loggingOut}><LogOut size={15} /> {loggingOut ? 'Saindo...' : 'Encerrar sessão'}</button>
+                </div>
+              )}
+            </div>
+          </div>
         </header>
         <div className="content"><Routes><Route path="/" element={<DashboardPage user={user} />} /><Route path="/empresas" element={<CompaniesPage />} /><Route path="/produtos" element={<ProductsPage />} /><Route path="/servicos" element={<ServicesPage />} /><Route path="/clientes" element={<ContactsPage mode="customers" />} /><Route path="/fornecedores" element={<ContactsPage mode="suppliers" />} /><Route path="/documentos" element={<DocumentsPage />} /><Route path="/auditorias" element={<AuditsPage />} /><Route path="/reforma" element={<TaxReformPage />} />
 <Route path="/usuarios" element={<UsersPage currentUser={user} />} /><Route path="/configuracoes" element={<SettingsPage user={user} onUserUpdate={onUserUpdate} />} /><Route path="*" element={<NotFound />} /></Routes></div>
