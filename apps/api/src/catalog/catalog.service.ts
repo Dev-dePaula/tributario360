@@ -2,11 +2,15 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import {
   CreateAuditDto,
+  CreateAuditFindingDto,
   CreateContactDto,
   CreateFiscalDocumentDto,
   CreateProductDto,
   CreateServiceDto,
+  UpdateAuditDto,
+  UpdateAuditFindingDto,
   UpdateContactDto,
+  UpdateFiscalDocumentDto,
   UpdateProductDto,
   UpdateServiceDto,
 } from './dto/catalog.dto';
@@ -195,6 +199,48 @@ export class CatalogService {
       } as any,
       include: { items: true },
     });
+  }
+
+  async updateDocument(userId: string, id: string, dto: UpdateFiscalDocumentDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
+    const document = await this.prisma.fiscalDocument.findFirst({ where: { id, company: { tenantId: user?.tenantId || '' } } });
+    if (!document) throw new NotFoundException('Documento não encontrado.');
+    return this.prisma.fiscalDocument.update({ where: { id }, data: dto });
+  }
+
+  async updateAudit(userId: string, id: string, dto: UpdateAuditDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
+    const audit = await this.prisma.audit.findFirst({ where: { id, company: { tenantId: user?.tenantId || '' } } });
+    if (!audit) throw new NotFoundException('Auditoria não encontrada.');
+
+    return this.prisma.audit.update({
+      where: { id },
+      data: {
+        ...(dto.status !== undefined && { status: dto.status }),
+        ...(dto.score !== undefined && { score: dto.score }),
+        ...(dto.startedAt !== undefined && { startedAt: new Date(dto.startedAt) }),
+        ...(dto.finishedAt !== undefined && { finishedAt: new Date(dto.finishedAt) }),
+      },
+    });
+  }
+
+  private async auditForUser(userId: string, auditId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
+    const audit = await this.prisma.audit.findFirst({ where: { id: auditId, company: { tenantId: user?.tenantId || '' } } });
+    if (!audit) throw new NotFoundException('Auditoria não encontrada.');
+    return audit;
+  }
+
+  async addFinding(userId: string, auditId: string, dto: CreateAuditFindingDto) {
+    await this.auditForUser(userId, auditId);
+    return this.prisma.auditFinding.create({ data: { ...dto, auditId } });
+  }
+
+  async updateFinding(userId: string, auditId: string, findingId: string, dto: UpdateAuditFindingDto) {
+    await this.auditForUser(userId, auditId);
+    const finding = await this.prisma.auditFinding.findFirst({ where: { id: findingId, auditId } });
+    if (!finding) throw new NotFoundException('Achado não encontrado.');
+    return this.prisma.auditFinding.update({ where: { id: findingId }, data: dto });
   }
 
   async listAudits(tenantId: string, companyId?: string) {

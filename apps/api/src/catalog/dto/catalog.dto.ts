@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEmail,
+  IsEnum,
   IsNotEmpty,
   IsNumberString,
   IsOptional,
@@ -11,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { AuditSeverity, AuditStatus } from '@prisma/client';
 
 export class CreateProductDto {
   @IsUUID() companyId!: string;
@@ -106,4 +108,34 @@ export class CreateAuditDto {
   @IsString() @IsNotEmpty() type!: string;
   @IsOptional() @IsDateString() periodStart?: string;
   @IsOptional() @IsDateString() periodEnd?: string;
+}
+
+export class UpdateFiscalDocumentDto {
+  @IsOptional() @IsString() @IsNotEmpty() status?: string;
+  @IsOptional() @IsString() accessKey?: string;
+  @IsOptional() @IsString() xmlContent?: string;
+}
+
+export class UpdateAuditDto {
+  @IsOptional() @IsEnum(AuditStatus) status?: AuditStatus;
+  @IsOptional() @IsNumberString() score?: string;
+  @IsOptional() @IsDateString() startedAt?: string;
+  @IsOptional() @IsDateString() finishedAt?: string;
+}
+
+export class CreateAuditFindingDto {
+  @IsEnum(AuditSeverity) severity!: AuditSeverity;
+  @IsString() @IsNotEmpty() code!: string;
+  @IsString() @IsNotEmpty() title!: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() entityType?: string;
+  @IsOptional() @IsString() entityId?: string;
+  @IsOptional() @IsString() recommendation?: string;
+}
+
+export class UpdateAuditFindingDto {
+  @IsOptional() @IsBoolean() resolved?: boolean;
+  @IsOptional() @IsEnum(AuditSeverity) severity?: AuditSeverity;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() recommendation?: string;
 }

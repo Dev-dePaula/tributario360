@@ -9,7 +9,8 @@ export interface Product { id: string; companyId: string; name: string; sku?: st
 export interface ServiceItem { id: string; companyId: string; name: string; code?: string | null; nbs?: string | null; municipality?: string | null; active: boolean; company?: Company; }
 export interface Contact { id: string; companyId: string; document: string; name: string; email?: string | null; phone?: string | null; state?: string | null; city?: string | null; company?: Company; }
 export interface FiscalDocument { id: string; companyId: string; documentType: string; documentNumber?: string | null; series?: string | null; accessKey?: string | null; issueDate: string; totalValue: string; status: string; items?: unknown[]; company?: Company; }
-export interface Audit { id: string; companyId: string; type: string; status: string; score?: string | null; periodStart?: string | null; periodEnd?: string | null; findings?: unknown[]; company?: Company; }
+export interface AuditFinding { id: string; auditId: string; severity: string; code: string; title: string; description?: string | null; entityType?: string | null; entityId?: string | null; recommendation?: string | null; resolved: boolean; createdAt: string; }
+export interface Audit { id: string; companyId: string; type: string; status: string; score?: string | null; startedAt?: string | null; finishedAt?: string | null; periodStart?: string | null; periodEnd?: string | null; findings?: AuditFinding[]; company?: Company; }
 export interface DashboardSummary { companies: number; products: number; services: number; customers: number; suppliers: number; documents: number; audits: number; }
 export interface ReformSummary { classifications: number; rules: number; scenarios: number; simulations: number; documents: number; products: number; services: number; classifiedProducts: number; classifiedServices: number; readinessScore: number; disclaimer: string; }
 export interface ReformClassification { id: string; cstIbsCbs?: string | null; cclassTrib?: string | null; ccredPres?: string | null; description?: string | null; legalBasis?: string | null; taxTypes?: unknown; indicators?: unknown; documentTypes?: unknown; status: string; reviewStatus: string; validFrom?: string | null; validUntil?: string | null; source?: string | null; sourceVersion?: string | null; rules?: Array<{ id: string; code: string; name: string; status: string }>; }
@@ -57,11 +58,18 @@ export const supplierApi = {
 export const documentApi = {
   list: (companyId?: string) => api.get<FiscalDocument[]>('/fiscal-documents', { params: { companyId } }).then(r => r.data),
   create: (data: Record<string, unknown>) => api.post<FiscalDocument>('/fiscal-documents', data).then(r => r.data),
+  update: (id: string, data: Record<string, unknown>) => api.patch<FiscalDocument>(`/fiscal-documents/${id}`, data).then(r => r.data),
 };
 
 export const auditApi = {
   list: (companyId?: string) => api.get<Audit[]>('/audits', { params: { companyId } }).then(r => r.data),
   create: (data: Record<string, unknown>) => api.post<Audit>('/audits', data).then(r => r.data),
+  update: (id: string, data: Record<string, unknown>) => api.patch<Audit>(`/audits/${id}`, data).then(r => r.data),
+};
+
+export const auditFindingApi = {
+  create: (auditId: string, data: Record<string, unknown>) => api.post<AuditFinding>(`/audits/${auditId}/findings`, data).then(r => r.data),
+  update: (auditId: string, findingId: string, data: Record<string, unknown>) => api.patch<AuditFinding>(`/audits/${auditId}/findings/${findingId}`, data).then(r => r.data),
 };
 
 export const dashboardApi = {

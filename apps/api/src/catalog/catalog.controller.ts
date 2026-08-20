@@ -13,11 +13,15 @@ import {
 import { CatalogService } from './catalog.service';
 import {
   CreateAuditDto,
+  CreateAuditFindingDto,
   CreateContactDto,
   CreateFiscalDocumentDto,
   CreateProductDto,
   CreateServiceDto,
+  UpdateAuditDto,
+  UpdateAuditFindingDto,
   UpdateContactDto,
+  UpdateFiscalDocumentDto,
   UpdateProductDto,
   UpdateServiceDto,
 } from './dto/catalog.dto';
@@ -151,6 +155,13 @@ export class CatalogController {
     return this.service.createDocument(req.user.sub, dto);
   }
 
+  @Patch('fiscal-documents/:id')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN_TENANT', 'CONTADOR', 'OPERADOR')
+  updateDocument(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateFiscalDocumentDto) {
+    return this.service.updateDocument(req.user.sub, id, dto);
+  }
+
   @Get('audits')
   audits(@Req() req: any, @Query('companyId') companyId?: string) {
     return this.service.listAudits(req.user.tenantId, companyId);
@@ -161,5 +172,26 @@ export class CatalogController {
   @Roles('SUPER_ADMIN', 'ADMIN_TENANT', 'CONTADOR')
   createAudit(@Req() req: any, @Body() dto: CreateAuditDto) {
     return this.service.createAudit(req.user.sub, dto);
+  }
+
+  @Patch('audits/:id')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN_TENANT', 'CONTADOR')
+  updateAudit(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateAuditDto) {
+    return this.service.updateAudit(req.user.sub, id, dto);
+  }
+
+  @Post('audits/:id/findings')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN_TENANT', 'CONTADOR')
+  addFinding(@Req() req: any, @Param('id') id: string, @Body() dto: CreateAuditFindingDto) {
+    return this.service.addFinding(req.user.sub, id, dto);
+  }
+
+  @Patch('audits/:id/findings/:findingId')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN_TENANT', 'CONTADOR')
+  updateFinding(@Req() req: any, @Param('id') id: string, @Param('findingId') findingId: string, @Body() dto: UpdateAuditFindingDto) {
+    return this.service.updateFinding(req.user.sub, id, findingId, dto);
   }
 }
