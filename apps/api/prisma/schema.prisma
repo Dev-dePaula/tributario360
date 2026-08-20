@@ -113,6 +113,7 @@ model Tenant {
   users          User[]
   companies      Company[]
   auditLogs      AuditLog[]
+  invitations    Invitation[]
   taxScenarios   TaxScenario[]   @relation("TenantTaxScenarios")
   taxSimulations TaxSimulation[] @relation("TenantTaxSimulations")
 
@@ -128,6 +129,10 @@ model User {
   role         UserRole   @default(OPERADOR)
   status       UserStatus @default(ACTIVE)
 
+  mfaEnabled    Boolean   @default(false)
+  mfaSecret     String?   @db.Text
+  mfaVerifiedAt DateTime?
+
   lastLoginAt DateTime?
 
   createdAt DateTime @default(now())
@@ -135,14 +140,66 @@ model User {
 
   tenant Tenant? @relation(fields: [tenantId], references: [id])
 
-  refreshTokens    RefreshToken[]
-  auditLogs        AuditLog[]
-  createdScenarios TaxScenario[]   @relation("UserTaxScenarios")
-  taxSimulations   TaxSimulation[] @relation("UserTaxSimulations")
+  refreshTokens      RefreshToken[]
+  auditLogs          AuditLog[]
+  createdScenarios   TaxScenario[]        @relation("UserTaxScenarios")
+  taxSimulations     TaxSimulation[]      @relation("UserTaxSimulations")
+  sentInvitations    Invitation[]         @relation("InvitedBy")
+  passwordResets     PasswordResetToken[]
+  mfaBackupCodes     MfaBackupCode[]
 
   @@index([tenantId])
   @@index([role])
   @@index([status])
+}
+
+model Invitation {
+  id       String   @id @default(cuid())
+  tenantId String
+  email    String
+  role     UserRole
+
+  tokenHash   String
+  invitedById String?
+
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+
+  createdAt DateTime @default(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User?  @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([email])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model MfaBackupCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model RefreshToken {

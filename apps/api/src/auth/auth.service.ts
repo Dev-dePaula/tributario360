@@ -8,6 +8,7 @@ import { UserRole } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { requiredEnv } from '../common/required-env';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 
@@ -27,15 +28,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  private requiredSecret(name: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') {
-    const value = process.env[name];
-    if (!value) {
-      throw new Error(`${name} não configurado.`);
-    }
-    return value;
-  }
-
-  private async issueTokens(user: AuthUserRecord) {
+  async issueTokensForUser(user: AuthUserRecord) {
     if (!user.tenantId) {
       throw new UnauthorizedException('Usuário sem tenant associado.');
     }
@@ -48,7 +41,7 @@ export class AuthService {
         tenantId: user.tenantId,
       },
       {
-        secret: this.requiredSecret('JWT_ACCESS_SECRET'),
+        secret: requiredEnv('JWT_ACCESS_SECRET'),
         expiresIn: '15m',
       },
     );
@@ -56,7 +49,7 @@ export class AuthService {
     const refreshToken = await this.jwtService.signAsync(
       { sub: user.id, type: 'refresh' },
       {
-        secret: this.requiredSecret('JWT_REFRESH_SECRET'),
+        secret: requiredEnv('JWT_REFRESH_SECRET'),
         expiresIn: '7d',
       },
     );
@@ -166,7 +159,7 @@ export class AuthService {
     };
 
     return {
-      ...(await this.issueTokens(authUser)),
+      ...(await this.issueTokensForUser(authUser)),
       user: authUser,
     };
   }
@@ -176,7 +169,7 @@ export class AuthService {
 
     try {
       payload = await this.jwtService.verifyAsync(rawRefreshToken, {
-        secret: this.requiredSecret('JWT_REFRESH_SECRET'),
+        secret: requiredEnv('JWT_REFRESH_SECRET'),
       });
     } catch {
       throw new UnauthorizedException('Refresh token inválido ou expirado.');
@@ -229,7 +222,7 @@ export class AuthService {
 
     const authUser: AuthUserRecord = user;
     return {
-      ...(await this.issueTokens(authUser)),
+      ...(await this.issueTokensForUser(authUser)),
       user: authUser,
     };
   }
