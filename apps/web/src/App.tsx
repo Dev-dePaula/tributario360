@@ -3,11 +3,11 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchPa
 import {
   Activity, ArrowUpRight, BarChart3, Bell, BookOpenCheck, Box, Building2, Landmark,
   ChevronDown, ClipboardCheck, FileCheck2, FileText, FolderKanban, LayoutDashboard,
-  LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, Truck,
+  LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShieldOff, Truck,
   UserPlus, UserRound, Users, X, Zap,
 } from 'lucide-react';
 import { AuthUser, acceptInvite, forgotPassword, getStoredToken, getStoredUser, login, logout as logoutSession, me, register, resetPassword } from './services/auth.service';
-import { Invitation, invitationApi, userApi } from './services/user.service';
+import { AppUser, Invitation, invitationApi, userApi } from './services/user.service';
 import { TaxReformPage } from './pages/TaxReformPage';
 import {
   Audit, auditApi, Company, companyApi, Contact, customerApi, DashboardSummary, dashboardApi,
@@ -295,7 +295,7 @@ function AppLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void })
           <div className="top-actions"><button className="top-icon" aria-label="Notificações"><Bell size={18} /><i /></button><div className="top-user"><div className="avatar">{user.name.charAt(0).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(user.role)}</small></div><ChevronDown size={15} /></div></div>
         </header>
         <div className="content"><Routes><Route path="/" element={<DashboardPage user={user} />} /><Route path="/empresas" element={<CompaniesPage />} /><Route path="/produtos" element={<ProductsPage />} /><Route path="/servicos" element={<ServicesPage />} /><Route path="/clientes" element={<ContactsPage mode="customers" />} /><Route path="/fornecedores" element={<ContactsPage mode="suppliers" />} /><Route path="/documentos" element={<DocumentsPage />} /><Route path="/auditorias" element={<AuditsPage />} /><Route path="/reforma" element={<TaxReformPage />} />
-<Route path="/usuarios" element={<UsersPage />} /><Route path="/configuracoes" element={<SettingsPage user={user} />} /><Route path="*" element={<NotFound />} /></Routes></div>
+<Route path="/usuarios" element={<UsersPage currentUser={user} />} /><Route path="/configuracoes" element={<SettingsPage user={user} />} /><Route path="*" element={<NotFound />} /></Routes></div>
       </main>
     </div>
   );
@@ -402,10 +402,11 @@ function AuditsPage() {
 
 const INVITABLE_ROLES = ['ADMIN_TENANT', 'CONTADOR', 'EMPRESARIO', 'FISCAL', 'OPERADOR'];
 
-function UsersPage() {
-  const [items, setItems] = useState<Array<{ id: string; name: string; email: string; role: string; status: string; createdAt: string }>>([]);
+function UsersPage({ currentUser }: { currentUser: AuthUser }) {
+  const [items, setItems] = useState<AppUser[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [showInvite, setShowInvite] = useState(false);
+  const [editing, setEditing] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -424,12 +425,42 @@ function UsersPage() {
     try { await invitationApi.revoke(invitation.id); await load(); } catch (err: unknown) { setError(readError(err, 'Não foi possível revogar o convite.')); }
   }
 
+  async function toggleStatus(item: AppUser) {
+    const nextStatus = item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (nextStatus === 'INACTIVE' && !window.confirm(`Desativar o acesso de ${item.name}?`)) return;
+    try { setError(''); await userApi.update(item.id, { status: nextStatus }); await load(); }
+    catch (err: unknown) { setError(readError(err, 'Não foi possível alterar o status do usuário.')); }
+  }
+
   return <PageFrame title="Usuários" subtitle="Acompanhe as pessoas com acesso ao seu ambiente." action={<button className="primary small" onClick={() => setShowInvite(true)}><UserPlus size={16} /> Convidar usuário</button>}>
     {error && <div className="alert error">{error}</div>}
-    <section className="panel"><PanelHeader title="Equipe do ambiente" subtitle="Permissões e status dos usuários cadastrados." />{loading ? <LoadingRows /> : <div className="table-wrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Status</th><th>Entrada</th></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><UserRound size={15} /></span><div><b>{item.name}</b><small>{item.email}</small></div></div></td><td>{roleLabel(item.role)}</td><td><StatusBadge value={item.status} /></td><td>{formatDate(item.createdAt)}</td></tr>)}</tbody></table></div>}</section>
+    <section className="panel"><PanelHeader title="Equipe do ambiente" subtitle="Permissões e status dos usuários cadastrados." />{loading ? <LoadingRows /> : <div className="table-wrap"><table><thead><tr><th>Usuário</th><th>Perfil</th><th>Status</th><th>Entrada</th><th /></tr></thead><tbody>{items.map(item => <tr key={item.id}><td><div className="cell-main"><span className="table-avatar"><UserRound size={15} /></span><div><b>{item.name}</b><small>{item.email}</small></div></div></td><td>{roleLabel(item.role)}</td><td><StatusBadge value={item.status} /></td><td>{formatDate(item.createdAt)}</td><td><div className="row-actions"><button className="icon-btn" onClick={() => setEditing(item)} aria-label="Editar perfil"><Settings size={15} /></button><button className="icon-btn danger" onClick={() => void toggleStatus(item)} aria-label={item.status === 'ACTIVE' ? 'Desativar' : 'Ativar'}>{item.status === 'ACTIVE' ? <ShieldOff size={15} /> : <ShieldCheck size={15} />}</button></div></td></tr>)}</tbody></table></div>}</section>
     <section className="panel"><PanelHeader title="Convites pendentes" subtitle="Convites enviados que ainda não foram aceitos." />{loading ? <LoadingRows /> : invitations.length === 0 ? <EmptyState icon={Mail} title="Nenhum convite pendente" description="Convide colegas para colaborar no mesmo ambiente." /> : <div className="table-wrap"><table><thead><tr><th>E-mail</th><th>Perfil</th><th>Convidado por</th><th>Expira em</th><th /></tr></thead><tbody>{invitations.map(item => <tr key={item.id}><td>{item.email}</td><td>{roleLabel(item.role)}</td><td>{item.invitedBy?.name || '—'}</td><td>{formatDate(item.expiresAt)}</td><td><button className="icon-btn danger" onClick={() => void revoke(item)} aria-label="Revogar"><X size={15} /></button></td></tr>)}</tbody></table></div>}</section>
     {showInvite && <InviteForm onClose={() => setShowInvite(false)} onSaved={() => { setShowInvite(false); void load(); }} />}
+    {editing && <UserRoleForm user={editing} allowSuperAdmin={currentUser.role === 'SUPER_ADMIN'} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
   </PageFrame>;
+}
+
+function UserRoleForm({ user, allowSuperAdmin, onClose, onSaved }: { user: AppUser; allowSuperAdmin: boolean; onClose: () => void; onSaved: () => void }) {
+  const [role, setRole] = useState(user.role);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const roleOptions = allowSuperAdmin ? [...INVITABLE_ROLES, 'SUPER_ADMIN'] : INVITABLE_ROLES;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    try { setSaving(true); setError(''); await userApi.update(user.id, { role }); onSaved(); }
+    catch (err: unknown) { setError(readError(err, 'Não foi possível atualizar o perfil do usuário.')); }
+    finally { setSaving(false); }
+  }
+
+  return <Modal title="Editar perfil" subtitle={`Altere o nível de acesso de ${user.name}.`} onClose={onClose}>
+    <form className="modal-form" onSubmit={submit}>
+      <SelectField label="Perfil" value={role} onChange={value => setRole(value)} options={roleOptions.map(value => ({ value, label: roleLabel(value) }))} />
+      {error && <div className="alert error">{error}</div>}
+      <button className="primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar perfil'}</button>
+    </form>
+  </Modal>;
 }
 
 function InviteForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
