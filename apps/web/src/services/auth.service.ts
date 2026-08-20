@@ -42,6 +42,16 @@ export async function me(): Promise<AuthUser> {
   return result;
 }
 
+export async function forgotPassword(email: string): Promise<{ message: string }> {
+  return (await api.post<{ message: string }>('/auth/forgot-password', { email })).data;
+}
+
+export interface ResetPasswordData { id: string; token: string; password: string }
+
+export async function resetPassword(data: ResetPasswordData): Promise<{ message: string }> {
+  return (await api.post<{ message: string }>('/auth/reset-password', data)).data;
+}
+
 export async function logout() {
   try {
     await api.post('/auth/logout');

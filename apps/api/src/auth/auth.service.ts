@@ -5,12 +5,18 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { requiredEnv } from '../common/required-env';
+import { frontendUrl } from '../common/frontend-url';
+import { MailService } from '../mail/mail.service';
+import { buildPasswordResetEmail } from '../mail/templates/password-reset.template';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 
 export type AuthUserRecord = {
   id: string;
@@ -26,6 +32,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly mail: MailService,
   ) {}
 
   async issueTokensForUser(user: AuthUserRecord) {
@@ -225,6 +232,51 @@ export class AuthService {
       ...(await this.issueTokensForUser(authUser)),
       user: authUser,
     };
+  }
+
+  async forgotPassword(email: string) {
+    const normalized = email.toLowerCase().trim();
+    const user = await this.prisma.user.findUnique({ where: { email: normalized } });
+
+    if (user && user.status === 'ACTIVE') {
+      const rawToken = randomBytes(32).toString('hex');
+      const tokenHash = await bcrypt.hash(rawToken, 12);
+      const resetToken = await this.prisma.passwordResetToken.create({
+        data: {
+          id: randomUUID(),
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+        },
+      });
+
+      const resetUrl = frontendUrl(`/redefinir-senha?id=${resetToken.id}&token=${rawToken}`);
+      await this.mail.send(buildPasswordResetEmail({ to: user.email, name: user.name, resetUrl }));
+    }
+
+    return { message: 'Se este e-mail existir em nossa base, enviaremos instruções para redefinição.' };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const invalid = () => new UnauthorizedException('Link de redefinição inválido ou expirado.');
+
+    const resetToken = await this.prisma.passwordResetToken.findUnique({ where: { id: dto.id } });
+    if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date()) {
+      throw invalid();
+    }
+
+    const tokenValid = await bcrypt.compare(dto.token, resetToken.tokenHash);
+    if (!tokenValid) throw invalid();
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: resetToken.userId }, data: { passwordHash } }),
+      this.prisma.passwordResetToken.update({ where: { id: resetToken.id }, data: { usedAt: new Date() } }),
+      this.prisma.refreshToken.updateMany({ where: { userId: resetToken.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+
+    return { message: 'Senha redefinida com sucesso. Faça login novamente.' };
   }
 
   async logout(userId: string) {

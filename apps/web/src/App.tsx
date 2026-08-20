@@ -6,7 +6,7 @@ import {
   LogOut, Mail, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, Truck,
   UserPlus, UserRound, Users, X, Zap,
 } from 'lucide-react';
-import { AuthUser, acceptInvite, getStoredToken, getStoredUser, login, logout as logoutSession, me, register } from './services/auth.service';
+import { AuthUser, acceptInvite, forgotPassword, getStoredToken, getStoredUser, login, logout as logoutSession, me, register, resetPassword } from './services/auth.service';
 import { Invitation, invitationApi, userApi } from './services/user.service';
 import { TaxReformPage } from './pages/TaxReformPage';
 import {
@@ -22,6 +22,8 @@ function App() {
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" onAuth={setUser} />} />
       <Route path="/cadastro" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuth={setUser} />} />
       <Route path="/convite/aceitar" element={user ? <Navigate to="/" replace /> : <AcceptInvitePage onAuth={setUser} />} />
+      <Route path="/esqueci-senha" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
+      <Route path="/redefinir-senha" element={user ? <Navigate to="/" replace /> : <ResetPasswordPage />} />
       <Route path="/*" element={user ? <AppLayout user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />} />
     </Routes>
   );
@@ -143,6 +145,101 @@ function AcceptInvitePage({ onAuth }: { onAuth: (user: AuthUser) => void }) {
         <button className="primary" disabled={loading || !inviteId || !inviteToken}>{loading ? 'Processando...' : 'Aceitar convite e entrar'}</button>
       </form>
       <button className="link-button" onClick={() => navigate('/login')}>Já tenho uma conta</button>
+    </AuthShell>
+  );
+}
+
+function ForgotPasswordPage() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    try {
+      setLoading(true);
+      const result = await forgotPassword(email.trim());
+      setMessage(result.message);
+      setSent(true);
+    } catch (error: unknown) {
+      setMessage(readError(error, 'Não foi possível processar a solicitação.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AuthShell>
+      <span className="eyebrow">RECUPERAR ACESSO</span>
+      <h2>Esqueci minha senha</h2>
+      <p>Informe seu e-mail e enviaremos um link para redefinir sua senha.</p>
+      {sent ? (
+        <div className="alert success" role="status">{message}</div>
+      ) : (
+        <form onSubmit={submit}>
+          <Field label="E-mail" value={email} onChange={setEmail} placeholder="voce@empresa.com" type="email" required />
+          {message && <div className="alert error">{message}</div>}
+          <button className="primary" disabled={loading || !email}>{loading ? 'Enviando...' : 'Enviar instruções'}</button>
+        </form>
+      )}
+      <button className="link-button" onClick={() => navigate('/login')}>Voltar ao login</button>
+    </AuthShell>
+  );
+}
+
+function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const resetId = searchParams.get('id') || '';
+  const resetToken = searchParams.get('token') || '';
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    if (!resetId || !resetToken) return setMessage('Link de redefinição inválido.');
+    if (password.length < 8) return setMessage('A senha deve ter pelo menos 8 caracteres.');
+    if (password !== confirmPassword) return setMessage('As senhas não coincidem.');
+
+    try {
+      setLoading(true);
+      await resetPassword({ id: resetId, token: resetToken, password });
+      setDone(true);
+    } catch (error: unknown) {
+      setMessage(readError(error, 'Não foi possível redefinir a senha.'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AuthShell>
+      <span className="eyebrow">REDEFINIR SENHA</span>
+      <h2>Crie uma nova senha</h2>
+      {done ? (
+        <>
+          <div className="alert success" role="status">Senha redefinida com sucesso. Faça login com sua nova senha.</div>
+          <button className="primary" onClick={() => navigate('/login')}>Ir para o login</button>
+        </>
+      ) : (
+        <>
+          <p>Escolha uma nova senha para sua conta.</p>
+          <form onSubmit={submit}>
+            <Field label="Nova senha" value={password} onChange={setPassword} placeholder="Mínimo de 8 caracteres" type="password" />
+            <Field label="Confirmar senha" value={confirmPassword} onChange={setConfirmPassword} placeholder="Repita a nova senha" type="password" />
+            {message && <div className="alert error">{message}</div>}
+            <button className="primary" disabled={loading || !resetId || !resetToken}>{loading ? 'Salvando...' : 'Redefinir senha'}</button>
+          </form>
+          <button className="link-button" onClick={() => navigate('/login')}>Voltar ao login</button>
+        </>
+      )}
     </AuthShell>
   );
 }
